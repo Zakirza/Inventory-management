@@ -1,0 +1,32 @@
+# Secrets and environment config (NEVER commit these)
+.env
+*.env
+!.env.example
+secrets/
+*service-account*.json
+*service_account*.json
+*credentials*.json
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
