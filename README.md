@@ -6,11 +6,11 @@ Inventory management web app for an agri-input dealer in India (seeds, fertilise
 
 - **Frontend:** React (Vite), TypeScript, MUI (mobile-friendly)
 - **Backend:** Python, FastAPI, Pydantic, gspread
-- **Data:** Google Sheets (single repository module: `backend/app/repository.py`)
+- **Data:** Local Excel workbook (`./data/inventory.xlsx` via `openpyxl`) by default, or Google Sheets via service account — both isolated in `backend/app/repository.py` and toggled with `STORAGE_BACKEND=excel|sheets` in `.env`
 
 ## Spreadsheet Schema
 
-Row 1 headers (exact order, created by `backend/scripts/setup_sheet.py`):
+Row 1 headers (exact order, created by `backend/scripts/seed_sheet.py` for Excel or `backend/scripts/setup_sheet.py` for Google Sheets):
 
 | Tab | Headers |
 | --- | --- |
@@ -21,7 +21,20 @@ Row 1 headers (exact order, created by `backend/scripts/setup_sheet.py`):
 | `Stock` | `batch_id, current_qty` (formulas only — the app never writes here) |
 | `Users` | `email, name, role, active` (reserved for future auth) |
 
-## Google Cloud & Sheet Setup
+## Quick Start (Excel Mode — No GCP Needed)
+
+1. Ensure `.env` has:
+   ```env
+   STORAGE_BACKEND=excel
+   EXCEL_FILE=./data/inventory.xlsx
+   ```
+2. Create tabs, formulas, and seed sample data (10 suppliers, 25 products, 35 batches, 100 movements):
+   ```powershell
+   backend\.venv\Scripts\python.exe backend\scripts\seed_sheet.py
+   ```
+   *(Close `data\inventory.xlsx` in Microsoft Excel while saving changes in the app.)*
+
+## Optional: Google Cloud & Sheet Setup (`STORAGE_BACKEND=sheets`)
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g. `agri-inventory`).
 2. Enable the **Google Sheets API** under **APIs & Services → Library**.

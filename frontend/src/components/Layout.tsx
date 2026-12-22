@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
@@ -18,12 +19,13 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import TuneIcon from '@mui/icons-material/Tune';
 import LayersIcon from '@mui/icons-material/Layers';
-import type { HealthResponse, PageId } from '../types/inventory';
+import type { AuthUser, HealthResponse, PageId } from '../types/inventory';
 
 const DRAWER_WIDTH = 240;
 
@@ -42,10 +44,19 @@ interface LayoutProps {
   currentPage: PageId;
   onNavigate: (page: PageId) => void;
   health: HealthResponse | null;
+  user: AuthUser;
+  onLogout: () => void;
   children: ReactNode;
 }
 
-export function Layout({ currentPage, onNavigate, health, children }: LayoutProps) {
+export function Layout({
+  currentPage,
+  onNavigate,
+  health,
+  user,
+  onLogout,
+  children,
+}: LayoutProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -102,9 +113,28 @@ export function Layout({ currentPage, onNavigate, health, children }: LayoutProp
         <Typography variant="caption" color="text.secondary" display="block">
           IST Date: {health?.today_ist ?? '—'}
         </Typography>
-        <Typography variant="caption" color="text.secondary" display="block">
-          Operator: dealer@local
+        <Typography variant="body2" fontWeight={600} noWrap sx={{ mt: 0.5 }}>
+          {user.name}
         </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+          <Chip
+            size="small"
+            variant="outlined"
+            color={user.role === 'admin' ? 'primary' : user.role === 'staff' ? 'info' : 'default'}
+            label={user.role}
+          />
+          {user.auth_enabled && (
+            <Button
+              size="small"
+              color="inherit"
+              startIcon={<LogoutIcon fontSize="small" />}
+              onClick={onLogout}
+              sx={{ ml: 'auto', minWidth: 0, px: 1 }}
+            >
+              Logout
+            </Button>
+          )}
+        </Box>
       </Box>
     </Box>
   );
@@ -142,7 +172,13 @@ export function Layout({ currentPage, onNavigate, health, children }: LayoutProp
               color={health.sheets_connected ? 'success' : 'error'}
               variant="outlined"
               label={
-                health.sheets_connected ? 'Sheets Connected' : 'Sheets Offline'
+                health.storage_backend === 'excel'
+                  ? health.sheets_connected
+                    ? 'Excel Ready'
+                    : 'Excel Error'
+                  : health.sheets_connected
+                    ? 'Sheets Connected'
+                    : 'Sheets Offline'
               }
             />
           )}

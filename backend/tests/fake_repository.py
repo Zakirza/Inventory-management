@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.models import Batch, Movement, Product, Supplier
+from app.models import Batch, Movement, Product, Supplier, User
 from app.repository import DuplicateRecordError, RecordNotFoundError, RepositoryError
 
 
@@ -12,6 +12,7 @@ class FakeRepository:
         self.suppliers: list[Supplier] = []
         self.batches: list[Batch] = []
         self.movements: list[Movement] = []
+        self.users: list[User] = []
         self.fail_next_append_movements: int = 0
         self.cache_invalidations: int = 0
 
@@ -63,6 +64,15 @@ class FakeRepository:
             self.fail_next_append_movements -= 1
             raise RepositoryError("Simulated Google Sheets failure while appending movements")
         self.movements.extend(m.model_copy() for m in movements)
+
+    def list_users(self) -> list[User]:
+        return [u.model_copy() for u in self.users]
+
+    def add_user(self, user: User) -> User:
+        if any(u.email.lower() == user.email.lower() for u in self.users):
+            raise DuplicateRecordError(f"User {user.email!r} already exists")
+        self.users.append(user.model_copy())
+        return user.model_copy()
 
     def invalidate_cache(self) -> None:
         self.cache_invalidations += 1

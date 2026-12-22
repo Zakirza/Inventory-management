@@ -13,6 +13,7 @@ MovementType = Literal["purchase", "sale", "adjustment"]
 ProductCategory = Literal["seed", "fertiliser", "pesticide"]
 ExpiryStatus = Literal["ok", "expiring_soon", "expired", "no_expiry"]
 ReportType = Literal["stock_summary", "batch_stock", "movements", "low_stock", "expiry"]
+UserRole = Literal["admin", "staff", "viewer"]
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 QTY_QUANT = Decimal("0.001")
@@ -151,6 +152,43 @@ class Movement(BaseModel):
     qty: Decimal
     unit_price: Decimal = Field(..., ge=0)
     user_email: str = Field(..., min_length=1, max_length=200)
+
+
+class User(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: str = Field(..., min_length=1, max_length=200)
+    name: str = Field(..., min_length=1, max_length=120)
+    role: UserRole = "staff"
+    active: bool = True
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_role(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    username: str = Field(..., min_length=1, max_length=200)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class AuthSessionResponse(BaseModel):
+    email: str
+    name: str
+    role: UserRole
+    auth_enabled: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -328,4 +366,5 @@ class HealthResponse(BaseModel):
     timezone: str
     today_ist: date
     sheets_connected: bool
+    storage_backend: str = "excel"
     detail: str | None = None

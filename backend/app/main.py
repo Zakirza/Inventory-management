@@ -4,18 +4,21 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import Depends, FastAPI, Query, Response
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .auth import PasswordStore, SESSION_COOKIE_NAME, SessionManager
 from .config import IST, Settings, today_ist
 from .models import (
     AdjustmentRequest,
     AdjustmentResult,
+    AuthSessionResponse,
     BatchStockView,
     DashboardSummary,
     ExpiryStatus,
     HealthResponse,
+    LoginRequest,
     MovementType,
     Product,
     ProductStockSummary,
@@ -31,7 +34,12 @@ from .models import (
     SupplierCreate,
     SupplierUpdate,
 )
-from .repository import GoogleSheetsRepository, RateLimitError, RepositoryError
+from .repository import (
+    ExcelRepository,
+    GoogleSheetsRepository,
+    RateLimitError,
+    RepositoryError,
+)
 from .service import (
     ConflictError,
     InventoryService,
@@ -45,15 +53,25 @@ def create_app(
     *,
     service: InventoryService | None = None,
     settings: Settings | None = None,
+    password_store: PasswordStore | None = None,
 ) -> FastAPI:
     app_settings = settings or Settings.from_env()
     if service is None:
-        repo = GoogleSheetsRepository(app_settings)
+        if app_settings.storage_backend == "excel":
+            repo = ExcelRepository(app_settings.resolve_excel_file())
+        else:
+            repo = GoogleSheetsRepository(app_settings)
         app_service = InventoryService(
             repo, user_email=app_settings.default_user_email
         )
     else:
         app_service = service
+
+    pw_store = password_store or PasswordStore(app_settings.resolve_auth_file())
+    sessions = SessionManager(
+        secret=app_settings.auth_secret,
+        ttl_hours=app_settings.session_ttl_hours,
+    )
 
     app = FastAPI(
         title="Agri-Input Inventory Management API",
@@ -67,13 +85,57 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(app_settings.cors_origins),
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "OPTIONS"],
         allow_headers=["*"],
     )
 
     def get_service() -> InventoryService:
         return app_service
+
+    def require_user(
+        session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    ) -> AuthSessionResponse:
+        if not app_settings.auth_enabled:
+            return AuthSessionResponse(
+                email=app_settings.default_user_email,
+                name="Local Operator",
+                role="admin",
+                auth_enabled=False,
+            )
+        claims = sessions.verify_token(session_token)
+        if claims is None:
+            raise HTTPException(status_code=401, detail="Please sign in to continue.")
+        # Re-check user is still active in Users tab so disabling a user takes effect immediately.
+        active_user = app_service.find_active_user(claims["email"])
+        if active_user is None:
+            raise HTTPException(status_code=401, detail="Account is inactive or removed.")
+        return AuthSessionResponse(
+            email=active_user.email,
+            name=active_user.name,
+            role=active_user.role,
+            auth_enabled=True,
+        )
+
+    def require_operator(
+        current_user: AuthSessionResponse = Depends(require_user),
+    ) -> AuthSessionResponse:
+        if current_user.role not in ("admin", "staff"):
+            raise HTTPException(
+                status_code=403,
+                detail="Your account is read-only (viewer). Ask an admin for access.",
+            )
+        return current_user
+
+    def require_admin(
+        current_user: AuthSessionResponse = Depends(require_user),
+    ) -> AuthSessionResponse:
+        if current_user.role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Admin role is required for this action.",
+            )
+        return current_user
 
     # -- Domain exception handlers ------------------------------------------
 
@@ -118,11 +180,56 @@ def create_app(
             timezone=str(IST),
             today_ist=today_ist(),
             sheets_connected=connected,
+            storage_backend=app_settings.storage_backend,
             detail=detail,
         )
 
+    # -- Auth routes --------------------------------------------------------
+
+    @app.get("/api/auth/me", response_model=AuthSessionResponse)
+    def auth_me(
+        current_user: AuthSessionResponse = Depends(require_user),
+    ) -> AuthSessionResponse:
+        return current_user
+
+    @app.post("/api/auth/login", response_model=AuthSessionResponse)
+    def auth_login(
+        payload: LoginRequest,
+        response: Response,
+        svc: InventoryService = Depends(get_service),
+    ) -> AuthSessionResponse:
+        user = svc.find_active_user(payload.username)
+        if user is None or not pw_store.verify(user.email, payload.password):
+            raise HTTPException(
+                status_code=401, detail="Invalid username/email or password."
+            )
+        token = sessions.create_token(user)
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            secure=False,
+            max_age=app_settings.session_ttl_hours * 3600,
+            path="/",
+        )
+        return AuthSessionResponse(
+            email=user.email,
+            name=user.name,
+            role=user.role,
+            auth_enabled=app_settings.auth_enabled,
+        )
+
+    @app.post("/api/auth/logout")
+    def auth_logout(response: Response) -> dict[str, bool]:
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"ok": True}
+
     @app.get("/api/dashboard", response_model=DashboardSummary)
-    def dashboard(svc: InventoryService = Depends(get_service)) -> DashboardSummary:
+    def dashboard(
+        _: AuthSessionResponse = Depends(require_user),
+        svc: InventoryService = Depends(get_service),
+    ) -> DashboardSummary:
         return svc.get_dashboard()
 
     # Products
@@ -130,13 +237,16 @@ def create_app(
     def list_products(
         category: str | None = Query(default=None),
         search: str | None = Query(default=None),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[Product]:
         return svc.list_products(category=category, search=search)
 
     @app.post("/api/products", response_model=Product, status_code=201)
     def create_product(
-        payload: Product, svc: InventoryService = Depends(get_service)
+        payload: Product,
+        _: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
     ) -> Product:
         return svc.create_product(payload)
 
@@ -144,6 +254,7 @@ def create_app(
     def update_product(
         sku: str,
         payload: ProductUpdate,
+        _: AuthSessionResponse = Depends(require_admin),
         svc: InventoryService = Depends(get_service),
     ) -> Product:
         return svc.update_product(sku, payload)
@@ -152,13 +263,16 @@ def create_app(
     @app.get("/api/suppliers", response_model=list[Supplier])
     def list_suppliers(
         search: str | None = Query(default=None),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[Supplier]:
         return svc.list_suppliers(search=search)
 
     @app.post("/api/suppliers", response_model=Supplier, status_code=201)
     def create_supplier(
-        payload: SupplierCreate, svc: InventoryService = Depends(get_service)
+        payload: SupplierCreate,
+        _: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
     ) -> Supplier:
         return svc.create_supplier(payload)
 
@@ -166,6 +280,7 @@ def create_app(
     def update_supplier(
         supplier_id: str,
         payload: SupplierUpdate,
+        _: AuthSessionResponse = Depends(require_admin),
         svc: InventoryService = Depends(get_service),
     ) -> Supplier:
         return svc.update_supplier(supplier_id, payload)
@@ -175,6 +290,7 @@ def create_app(
     def stock_summary(
         category: str | None = Query(default=None),
         search: str | None = Query(default=None),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[ProductStockSummary]:
         return svc.get_stock_summary(category=category, search=search)
@@ -186,6 +302,7 @@ def create_app(
         supplier_id: str | None = Query(default=None),
         status: ExpiryStatus | None = Query(default=None),
         include_zero: bool = Query(default=False),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[BatchStockView]:
         return svc.get_batch_stock(
@@ -199,29 +316,37 @@ def create_app(
     # Purchases
     @app.post("/api/purchases", response_model=PurchaseResult, status_code=201)
     def create_purchase(
-        payload: PurchaseRequest, svc: InventoryService = Depends(get_service)
+        payload: PurchaseRequest,
+        current_user: AuthSessionResponse = Depends(require_operator),
+        svc: InventoryService = Depends(get_service),
     ) -> PurchaseResult:
-        return svc.record_purchase(payload)
+        return svc.record_purchase(payload, user_email=current_user.email)
 
     # Sales
     @app.post("/api/sales/preview", response_model=SalePreviewResult)
     def preview_sale(
-        payload: SalePreviewRequest, svc: InventoryService = Depends(get_service)
+        payload: SalePreviewRequest,
+        _: AuthSessionResponse = Depends(require_user),
+        svc: InventoryService = Depends(get_service),
     ) -> SalePreviewResult:
         return svc.preview_sale(payload.lines)
 
     @app.post("/api/sales", response_model=SaleResult, status_code=201)
     def create_sale(
-        payload: SaleRequest, svc: InventoryService = Depends(get_service)
+        payload: SaleRequest,
+        current_user: AuthSessionResponse = Depends(require_operator),
+        svc: InventoryService = Depends(get_service),
     ) -> SaleResult:
-        return svc.record_sale(payload)
+        return svc.record_sale(payload, user_email=current_user.email)
 
     # Adjustments
     @app.post("/api/adjustments", response_model=AdjustmentResult, status_code=201)
     def create_adjustment(
-        payload: AdjustmentRequest, svc: InventoryService = Depends(get_service)
+        payload: AdjustmentRequest,
+        current_user: AuthSessionResponse = Depends(require_operator),
+        svc: InventoryService = Depends(get_service),
     ) -> AdjustmentResult:
-        return svc.record_adjustment(payload)
+        return svc.record_adjustment(payload, user_email=current_user.email)
 
     # Movements ledger
     @app.get("/api/movements", response_model=list[dict[str, str]])
@@ -231,6 +356,7 @@ def create_app(
         type: MovementType | None = Query(default=None),
         date_from: date | None = Query(default=None),
         date_to: date | None = Query(default=None),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[dict[str, str]]:
         return svc.list_movements(
@@ -254,6 +380,7 @@ def create_app(
         date_from: date | None = Query(default=None),
         date_to: date | None = Query(default=None),
         include_zero: bool = Query(default=False),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> list[dict[str, str]]:
         return svc.get_report_rows(
@@ -281,6 +408,7 @@ def create_app(
         date_from: date | None = Query(default=None),
         date_to: date | None = Query(default=None),
         include_zero: bool = Query(default=False),
+        _: AuthSessionResponse = Depends(require_user),
         svc: InventoryService = Depends(get_service),
     ) -> Response:
         filename, csv_content = svc.export_report_csv(

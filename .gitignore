@@ -8,6 +8,10 @@ secrets/
 *credentials*.json
 *.pem
 
+# Data / local Excel workbook
+data/
+*.xlsx
+
 # Python
 __pycache__/
 *.py[cod]

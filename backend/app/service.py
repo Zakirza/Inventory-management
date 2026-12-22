@@ -35,6 +35,7 @@ from .models import (
     Supplier,
     SupplierCreate,
     SupplierUpdate,
+    User,
     decimal_to_str,
     quantize_price,
     quantize_qty,
@@ -177,6 +178,17 @@ class InventoryService:
 
     def health_check(self) -> tuple[bool, str | None]:
         return self._repo.health_check()
+
+    def find_active_user(self, username_or_email: str) -> User | None:
+        target = username_or_email.strip().lower()
+        if not target:
+            return None
+        for user in self._repo.list_users():
+            if not user.active:
+                continue
+            if user.email.lower() == target or user.name.strip().lower() == target:
+                return user
+        return None
 
     # -- Products -----------------------------------------------------------
 
@@ -494,8 +506,11 @@ class InventoryService:
 
     # -- Purchases (with idempotency & partial-failure recovery) ------------
 
-    def record_purchase(self, request: PurchaseRequest) -> PurchaseResult:
+    def record_purchase(
+        self, request: PurchaseRequest, *, user_email: str | None = None
+    ) -> PurchaseResult:
         request_id = _validate_request_id(request.request_id)
+        actor_email = (user_email or self._user_email).strip() or self._user_email
         with self._lock:
             products = {p.sku: p for p in self._repo.list_products()}
             suppliers = {s.supplier_id: s for s in self._repo.list_suppliers()}
@@ -545,7 +560,7 @@ class InventoryService:
                         type="purchase",
                         qty=qty,
                         unit_price=cost,
-                        user_email=self._user_email,
+                        user_email=actor_email,
                     )
                 )
 
@@ -702,8 +717,11 @@ class InventoryService:
             total_amount=total_amount,
         )
 
-    def record_sale(self, request: SaleRequest) -> SaleResult:
+    def record_sale(
+        self, request: SaleRequest, *, user_email: str | None = None
+    ) -> SaleResult:
         request_id = _validate_request_id(request.request_id)
+        actor_email = (user_email or self._user_email).strip() or self._user_email
         prefix = _movement_prefix(request_id)
         with self._lock:
             products = {p.sku: p for p in self._repo.list_products()}
@@ -770,7 +788,7 @@ class InventoryService:
                         type="sale",
                         qty=-alloc.qty,
                         unit_price=alloc.unit_price,
-                        user_email=self._user_email,
+                        user_email=actor_email,
                     )
                 )
 
@@ -790,8 +808,11 @@ class InventoryService:
 
     # -- Adjustments (reason shown in confirmation; no extra sheet columns) -
 
-    def record_adjustment(self, request: AdjustmentRequest) -> AdjustmentResult:
+    def record_adjustment(
+        self, request: AdjustmentRequest, *, user_email: str | None = None
+    ) -> AdjustmentResult:
         request_id = _validate_request_id(request.request_id)
+        actor_email = (user_email or self._user_email).strip() or self._user_email
         prefix = _movement_prefix(request_id)
         with self._lock:
             batches = {b.batch_id: b for b in self._repo.list_batches()}
@@ -839,7 +860,7 @@ class InventoryService:
                 type="adjustment",
                 qty=delta,
                 unit_price=unit_price,
-                user_email=self._user_email,
+                user_email=actor_email,
             )
             self._repo.append_movements([movement])
             return AdjustmentResult(

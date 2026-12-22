@@ -1,5 +1,6 @@
 import type {
   AdjustmentResult,
+  AuthUser,
   BatchStockView,
   DashboardSummary,
   ExpiryStatus,
@@ -74,7 +75,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  const response = await fetch(`/api${path}`, {
+    credentials: 'same-origin',
+    ...init,
+    headers,
+  });
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     let retryable = false;
@@ -106,6 +111,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthResponse>('/health'),
+  authMe: () => request<AuthUser>('/auth/me'),
+  login: (username: string, password: string) =>
+    request<AuthUser>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   dashboard: () => request<DashboardSummary>('/dashboard'),
 
   // Products

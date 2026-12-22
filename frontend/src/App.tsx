@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { api } from './api/client';
 import { Layout } from './components/Layout';
-import type { HealthResponse, PageId } from './types/inventory';
+import type { AuthUser, HealthResponse, PageId } from './types/inventory';
+import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
@@ -43,6 +46,8 @@ const agriTheme = createTheme({
 export function App() {
   const [page, setPage] = useState<PageId>('dashboard');
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -62,10 +67,31 @@ export function App() {
           });
         }
       });
+    api
+      .authMe()
+      .then((me) => {
+        if (active) setUser(me);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  const handleLogout = () => {
+    api
+      .logout()
+      .catch(() => undefined)
+      .finally(() => {
+        setUser(null);
+        setPage('dashboard');
+      });
+  };
 
   const renderPage = () => {
     switch (page) {
@@ -91,9 +117,37 @@ export function App() {
   return (
     <ThemeProvider theme={agriTheme}>
       <CssBaseline />
-      <Layout currentPage={page} onNavigate={setPage} health={health}>
-        {renderPage()}
-      </Layout>
+      {authChecking ? (
+        <Box
+          sx={{
+            minHeight: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            bgcolor: 'background.default',
+          }}
+        >
+          <CircularProgress />
+        </Box>
+      ) : user === null ? (
+        <LoginPage
+          health={health}
+          onSuccess={(loggedInUser) => {
+            setUser(loggedInUser);
+            setPage('dashboard');
+          }}
+        />
+      ) : (
+        <Layout
+          currentPage={page}
+          onNavigate={setPage}
+          health={health}
+          user={user}
+          onLogout={handleLogout}
+        >
+          {renderPage()}
+        </Layout>
+      )}
     </ThemeProvider>
   );
 }

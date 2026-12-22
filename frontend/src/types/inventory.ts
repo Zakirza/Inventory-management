@@ -164,10 +164,20 @@ export interface AdjustmentResult {
   reason_persisted: boolean;
 }
 
+export type UserRole = 'admin' | 'staff' | 'viewer';
+
+export interface AuthUser {
+  email: string;
+  name: string;
+  role: UserRole;
+  auth_enabled: boolean;
+}
+
 export interface HealthResponse {
   status: string;
   timezone: string;
   today_ist: string;
   sheets_connected: boolean;
+  storage_backend?: string;
   detail: string | null;
 }

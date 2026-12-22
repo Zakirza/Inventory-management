@@ -7,17 +7,24 @@ so this module can later be replaced with a relational database implementation.
 from __future__ import annotations
 
 import logging
+import os
 import random
+import tempfile
 import threading
 import time
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Callable, Protocol, TypeVar
 
 import gspread
 from gspread.exceptions import APIError, WorksheetNotFound
+import openpyxl
+from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 from .config import Settings, format_date
-from .models import Batch, Movement, Product, Supplier, decimal_to_str
+from .models import Batch, Movement, Product, Supplier, User, decimal_to_str
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +145,9 @@ class InventoryRepository(Protocol):
     def list_movements(self) -> list[Movement]: ...
     def append_movements(self, movements: list[Movement]) -> None: ...
 
+    def list_users(self) -> list[User]: ...
+    def add_user(self, user: User) -> User: ...
+
     def invalidate_cache(self) -> None: ...
     def health_check(self) -> tuple[bool, str | None]: ...
 
@@ -254,6 +264,26 @@ def _row_to_movement(row: list[str]) -> Movement:
         qty=_parse_decimal(_cell(row, 4)),
         unit_price=_parse_decimal(_cell(row, 5)),
         user_email=_cell(row, 6),
+    )
+
+
+def _user_to_row(user: User) -> list[str]:
+    return [
+        user.email,
+        user.name,
+        user.role,
+        "true" if user.active else "false",
+    ]
+
+
+def _row_to_user(row: list[str]) -> User:
+    raw_active = _cell(row, 3).lower()
+    active = raw_active in ("true", "1", "yes", "y", "active")
+    return User(
+        email=_cell(row, 0),
+        name=_cell(row, 1),
+        role=_cell(row, 2) or "staff",  # type: ignore[arg-type]
+        active=active,
     )
 
 
@@ -541,6 +571,18 @@ class GoogleSheetsRepository:
     def append_movements(self, movements: list[Movement]) -> None:
         self._append_rows(MOVEMENTS_TAB, [_movement_to_row(m) for m in movements])
 
+    # -- Users --------------------------------------------------------------
+
+    def list_users(self) -> list[User]:
+        return [_row_to_user(row) for row in self._read_rows(USERS_TAB)]
+
+    def add_user(self, user: User) -> User:
+        existing = self._read_rows(USERS_TAB, use_cache=False)
+        if any(_cell(r, 0).lower() == user.email.lower() for r in existing):
+            raise DuplicateRecordError(f"User {user.email!r} already exists")
+        self._append_rows(USERS_TAB, [_user_to_row(user)])
+        return user
+
     # -- Health -------------------------------------------------------------
 
     def health_check(self) -> tuple[bool, str | None]:
@@ -633,3 +675,349 @@ def setup_spreadsheet(settings: Settings) -> list[str]:
         actions.append("Stock tab formulas already present")
 
     return actions
+
+
+# ---------------------------------------------------------------------------
+# Local Excel (.xlsx) implementation (zero GCP / offline alternative)
+# ---------------------------------------------------------------------------
+
+_EXCEL_STOCK_FORMULA_ROWS = 500
+
+
+def _excel_cell_to_str(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value).strip()
+
+
+def setup_excel_workbook(settings: Settings | None = None, *, path: Path | None = None) -> list[str]:
+    """Create or verify the local Excel workbook with exact tabs, headers, and Stock formulas.
+
+    Safe to re-run: existing tabs with matching headers are left untouched.
+    Refuses to overwrite mismatched headers.
+    """
+    target = path if path is not None else (settings.resolve_excel_file() if settings else None)
+    if target is None:
+        raise RepositoryError("EXCEL_FILE path is not configured")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    actions: list[str] = []
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="1E5C2B", end_color="1E5C2B", fill_type="solid")
+
+    if target.exists():
+        wb = openpyxl.load_workbook(target, data_only=False)
+    else:
+        wb = openpyxl.Workbook()
+        default_ws = wb.active
+        default_ws.title = PRODUCTS_TAB
+
+    for tab_name, headers in TAB_HEADERS.items():
+        if tab_name not in wb.sheetnames:
+            ws = wb.create_sheet(title=tab_name)
+            ws.append(list(headers))
+            ws.freeze_panes = "A2"
+            for col_idx in range(1, len(headers) + 1):
+                cell = ws.cell(row=1, column=col_idx)
+                cell.font = header_font
+                cell.fill = header_fill
+                ws.column_dimensions[get_column_letter(col_idx)].width = max(
+                    14, len(headers[col_idx - 1]) + 5
+                )
+            actions.append(f"Created tab '{tab_name}' with headers {list(headers)}")
+        else:
+            ws = wb[tab_name]
+            row1 = [
+                _excel_cell_to_str(ws.cell(row=1, column=c).value)
+                for c in range(1, len(headers) + 1)
+            ]
+            if not any(row1):
+                for col_idx, header in enumerate(headers, start=1):
+                    cell = ws.cell(row=1, column=col_idx, value=header)
+                    cell.font = header_font
+                    cell.fill = header_fill
+                    ws.column_dimensions[get_column_letter(col_idx)].width = max(
+                        14, len(header) + 5
+                    )
+                ws.freeze_panes = "A2"
+                actions.append(f"Wrote headers to empty tab '{tab_name}'")
+            else:
+                if tuple(row1) != headers:
+                    raise RepositoryError(
+                        f"Header mismatch on Excel tab '{tab_name}': "
+                        f"expected {list(headers)}, found {row1}"
+                    )
+                actions.append(f"Verified tab '{tab_name}' headers")
+
+    # Install Excel-compatible SUMIF formulas in Stock (only during setup; app never writes here).
+    stock_ws = wb[STOCK_TAB]
+    if not stock_ws.cell(row=2, column=1).value:
+        for r in range(2, _EXCEL_STOCK_FORMULA_ROWS + 2):
+            stock_ws.cell(row=r, column=1, value=f'=IF(Batches!A{r}="","",Batches!A{r})')
+            stock_ws.cell(
+                row=r,
+                column=2,
+                value=f'=IF(A{r}="","",SUMIF(Movements!$C$2:$C$50000,A{r},Movements!$E$2:$E$50000))',
+            )
+        actions.append(
+            f"Installed Excel Stock formulas for rows 2-{_EXCEL_STOCK_FORMULA_ROWS + 1}"
+        )
+    else:
+        actions.append("Excel Stock formulas already present")
+
+    _atomic_save_workbook(wb, target)
+    return actions
+
+
+def _atomic_save_workbook(wb: openpyxl.Workbook, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".inv_", suffix=".xlsx", dir=str(target.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        wb.save(tmp_path)
+        try:
+            os.replace(tmp_path, target)
+        except PermissionError as exc:
+            raise RepositoryError(
+                f"Excel file '{target.name}' is locked. Close it in Microsoft Excel and try again."
+            ) from exc
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
+class ExcelRepository:
+    """Local Excel (.xlsx) backed repository implementing InventoryRepository.
+
+    - Stores all 6 tabs with exact headers matching the Google Sheets schema.
+    - Caches reads keyed by file (mtime_ns, size), picking up external Excel edits automatically.
+    - Saves atomically via temp file + os.replace to prevent file corruption.
+    - Gives a clear error if the workbook is currently open/locked in Microsoft Excel.
+    - Never writes to the ``Stock`` or ``Users`` tabs at runtime.
+    """
+
+    def __init__(self, file_path: Path) -> None:
+        self._path = file_path.resolve()
+        self._lock = threading.RLock()
+        self._cache_sig: tuple[int, int] | None = None
+        self._cache: dict[str, list[list[str]]] = {}
+
+    def _ensure_workbook(self) -> None:
+        if not self._path.exists():
+            setup_excel_workbook(path=self._path)
+
+    def _file_sig(self) -> tuple[int, int]:
+        st = self._path.stat()
+        return (st.st_mtime_ns, st.st_size)
+
+    def invalidate_cache(self) -> None:
+        with self._lock:
+            self._cache_sig = None
+            self._cache.clear()
+
+    def _read_rows(self, tab_name: str, *, use_cache: bool = True) -> list[list[str]]:
+        with self._lock:
+            self._ensure_workbook()
+            sig = self._file_sig()
+            if use_cache and self._cache_sig == sig and tab_name in self._cache:
+                return [list(r) for r in self._cache[tab_name]]
+
+            try:
+                wb = openpyxl.load_workbook(self._path, read_only=True, data_only=True)
+            except PermissionError as exc:
+                raise RepositoryError(
+                    f"Excel file '{self._path.name}' is locked. Close it in Microsoft Excel and try again."
+                ) from exc
+
+            try:
+                expected = TAB_HEADERS[tab_name]
+                if tab_name not in wb.sheetnames:
+                    raise RepositoryError(
+                        f"Required tab {tab_name!r} is missing in '{self._path.name}'."
+                    )
+                ws = wb[tab_name]
+                all_rows = list(ws.iter_rows(values_only=True))
+                if not all_rows:
+                    raise RepositoryError(
+                        f"Tab {tab_name!r} is empty (missing row-1 headers)."
+                    )
+                header = tuple(
+                    _excel_cell_to_str(v) for v in list(all_rows[0])[: len(expected)]
+                )
+                if header != expected:
+                    raise RepositoryError(
+                        f"Header mismatch on Excel tab {tab_name!r}: "
+                        f"expected {list(expected)}, got {list(header)}"
+                    )
+                data_rows: list[list[str]] = []
+                for raw_row in all_rows[1:]:
+                    parsed = [_excel_cell_to_str(v) for v in list(raw_row)[: len(expected)]]
+                    if any(parsed):
+                        data_rows.append(parsed)
+            finally:
+                wb.close()
+
+            if self._cache_sig != sig:
+                self._cache.clear()
+                self._cache_sig = sig
+            self._cache[tab_name] = data_rows
+            return [list(r) for r in data_rows]
+
+    def _mutate_workbook(
+        self,
+        tab_name: str,
+        mutator: Callable[[openpyxl.worksheet.worksheet.Worksheet], None],
+    ) -> None:
+        with self._lock:
+            self._ensure_workbook()
+            try:
+                wb = openpyxl.load_workbook(self._path, data_only=False)
+            except PermissionError as exc:
+                raise RepositoryError(
+                    f"Excel file '{self._path.name}' is locked. Close it in Microsoft Excel and try again."
+                ) from exc
+
+            try:
+                expected = TAB_HEADERS[tab_name]
+                if tab_name not in wb.sheetnames:
+                    raise RepositoryError(
+                        f"Required tab {tab_name!r} is missing in '{self._path.name}'."
+                    )
+                ws = wb[tab_name]
+                header = tuple(
+                    _excel_cell_to_str(ws.cell(row=1, column=c).value)
+                    for c in range(1, len(expected) + 1)
+                )
+                if header != expected:
+                    raise RepositoryError(
+                        f"Header mismatch on Excel tab {tab_name!r}: "
+                        f"expected {list(expected)}, got {list(header)}"
+                    )
+                mutator(ws)
+                _atomic_save_workbook(wb, self._path)
+            finally:
+                wb.close()
+                self.invalidate_cache()
+
+    def _append_rows(self, tab_name: str, rows: list[list[str | int | float]]) -> None:
+        if not rows:
+            return
+
+        def _append(ws) -> None:
+            for row in rows:
+                ws.append(row)
+                row_idx = ws.max_row
+                for col_idx, val in enumerate(row, start=1):
+                    if isinstance(val, str):
+                        ws.cell(row=row_idx, column=col_idx).number_format = "@"
+
+        self._mutate_workbook(tab_name, _append)
+
+    def _update_row_by_key(
+        self, tab_name: str, key_value: str, row_values: list[str | int | float]
+    ) -> None:
+        def _update(ws) -> None:
+            target_row: int | None = None
+            for r in range(2, ws.max_row + 1):
+                if _excel_cell_to_str(ws.cell(row=r, column=1).value) == key_value:
+                    target_row = r
+                    break
+            if target_row is None:
+                raise RecordNotFoundError(
+                    f"Record with key {key_value!r} not found in {tab_name!r}"
+                )
+            for col_idx, val in enumerate(row_values, start=1):
+                cell = ws.cell(row=target_row, column=col_idx, value=val)
+                if isinstance(val, str):
+                    cell.number_format = "@"
+
+        self._mutate_workbook(tab_name, _update)
+
+    # -- Products -----------------------------------------------------------
+
+    def list_products(self) -> list[Product]:
+        return [_row_to_product(row) for row in self._read_rows(PRODUCTS_TAB)]
+
+    def add_product(self, product: Product) -> Product:
+        existing = self._read_rows(PRODUCTS_TAB, use_cache=False)
+        if any(_cell(r, 0) == product.sku for r in existing):
+            raise DuplicateRecordError(f"Product SKU {product.sku!r} already exists")
+        self._append_rows(PRODUCTS_TAB, [_product_to_row(product)])
+        return product
+
+    def update_product(self, product: Product) -> Product:
+        self._update_row_by_key(PRODUCTS_TAB, product.sku, _product_to_row(product))
+        return product
+
+    # -- Suppliers ----------------------------------------------------------
+
+    def list_suppliers(self) -> list[Supplier]:
+        return [_row_to_supplier(row) for row in self._read_rows(SUPPLIERS_TAB)]
+
+    def add_supplier(self, supplier: Supplier) -> Supplier:
+        existing = self._read_rows(SUPPLIERS_TAB, use_cache=False)
+        if any(_cell(r, 0) == supplier.supplier_id for r in existing):
+            raise DuplicateRecordError(
+                f"Supplier ID {supplier.supplier_id!r} already exists"
+            )
+        self._append_rows(SUPPLIERS_TAB, [_supplier_to_row(supplier)])
+        return supplier
+
+    def update_supplier(self, supplier: Supplier) -> Supplier:
+        self._update_row_by_key(
+            SUPPLIERS_TAB, supplier.supplier_id, _supplier_to_row(supplier)
+        )
+        return supplier
+
+    # -- Batches ------------------------------------------------------------
+
+    def list_batches(self) -> list[Batch]:
+        return [_row_to_batch(row) for row in self._read_rows(BATCHES_TAB)]
+
+    def append_batches(self, batches: list[Batch]) -> None:
+        self._append_rows(BATCHES_TAB, [_batch_to_row(b) for b in batches])
+
+    # -- Movements (append-only) --------------------------------------------
+
+    def list_movements(self) -> list[Movement]:
+        return [_row_to_movement(row) for row in self._read_rows(MOVEMENTS_TAB)]
+
+    def append_movements(self, movements: list[Movement]) -> None:
+        self._append_rows(MOVEMENTS_TAB, [_movement_to_row(m) for m in movements])
+
+    # -- Users --------------------------------------------------------------
+
+    def list_users(self) -> list[User]:
+        return [_row_to_user(row) for row in self._read_rows(USERS_TAB)]
+
+    def add_user(self, user: User) -> User:
+        existing = self._read_rows(USERS_TAB, use_cache=False)
+        if any(_cell(r, 0).lower() == user.email.lower() for r in existing):
+            raise DuplicateRecordError(f"User {user.email!r} already exists")
+        self._append_rows(USERS_TAB, [_user_to_row(user)])
+        return user
+
+    # -- Health -------------------------------------------------------------
+
+    def health_check(self) -> tuple[bool, str | None]:
+        try:
+            self._ensure_workbook()
+            wb = openpyxl.load_workbook(self._path, read_only=True, data_only=False)
+            try:
+                missing = [name for name in TAB_HEADERS if name not in wb.sheetnames]
+            finally:
+                wb.close()
+            if missing:
+                return False, f"Missing tabs: {', '.join(missing)}"
+            return True, None
+        except Exception as exc:
+            return False, str(exc)
