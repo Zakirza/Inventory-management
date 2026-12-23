@@ -17,6 +17,10 @@ from .models import (
     BatchStockView,
     DashboardSummary,
     ExpiryStatus,
+    ExportPreviewRequest,
+    ExportPreviewResult,
+    ExportRequest,
+    ExportResult,
     HealthResponse,
     LoginRequest,
     MovementType,
@@ -338,6 +342,33 @@ def create_app(
         svc: InventoryService = Depends(get_service),
     ) -> SaleResult:
         return svc.record_sale(payload, user_email=current_user.email)
+
+    # Export Products (FEFO outbound shipments in USD)
+    @app.get("/api/exports", response_model=list[dict[str, str]])
+    def list_exports(
+        search: str | None = Query(default=None),
+        country: str | None = Query(default=None),
+        sku: str | None = Query(default=None),
+        _: AuthSessionResponse = Depends(require_user),
+        svc: InventoryService = Depends(get_service),
+    ) -> list[dict[str, str]]:
+        return svc.list_exports(search=search, country=country, sku=sku)
+
+    @app.post("/api/exports/preview", response_model=ExportPreviewResult)
+    def preview_export(
+        payload: ExportPreviewRequest,
+        _: AuthSessionResponse = Depends(require_user),
+        svc: InventoryService = Depends(get_service),
+    ) -> ExportPreviewResult:
+        return svc.preview_export(payload.lines, payload.fx_rate_inr_per_usd)
+
+    @app.post("/api/exports", response_model=ExportResult, status_code=201)
+    def create_export(
+        payload: ExportRequest,
+        current_user: AuthSessionResponse = Depends(require_operator),
+        svc: InventoryService = Depends(get_service),
+    ) -> ExportResult:
+        return svc.record_export(payload, user_email=current_user.email)
 
     # Adjustments
     @app.post("/api/adjustments", response_model=AdjustmentResult, status_code=201)

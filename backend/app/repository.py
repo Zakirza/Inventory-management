@@ -24,7 +24,15 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .config import Settings, format_date
-from .models import Batch, Movement, Product, Supplier, User, decimal_to_str
+from .models import (
+    Batch,
+    ExportRecord,
+    Movement,
+    Product,
+    Supplier,
+    User,
+    decimal_to_str,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +45,7 @@ BATCHES_TAB = "Batches"
 MOVEMENTS_TAB = "Movements"
 STOCK_TAB = "Stock"
 USERS_TAB = "Users"
+EXPORTS_TAB = "Exports"
 
 PRODUCTS_HEADERS: tuple[str, ...] = (
     "sku",
@@ -84,6 +93,20 @@ USERS_HEADERS: tuple[str, ...] = (
     "role",
     "active",
 )
+EXPORTS_HEADERS: tuple[str, ...] = (
+    "export_id",
+    "timestamp",
+    "shipment_no",
+    "ship_to_country",
+    "customer_name",
+    "batch_id",
+    "sku",
+    "batch_no",
+    "qty",
+    "amount_usd",
+    "fx_rate_inr_per_usd",
+    "user_email",
+)
 
 TAB_HEADERS: dict[str, tuple[str, ...]] = {
     PRODUCTS_TAB: PRODUCTS_HEADERS,
@@ -92,6 +115,7 @@ TAB_HEADERS: dict[str, tuple[str, ...]] = {
     MOVEMENTS_TAB: MOVEMENTS_HEADERS,
     STOCK_TAB: STOCK_HEADERS,
     USERS_TAB: USERS_HEADERS,
+    EXPORTS_TAB: EXPORTS_HEADERS,
 }
 
 # Formulas installed by setup_sheet.py (the app itself NEVER writes to Stock).
@@ -147,6 +171,9 @@ class InventoryRepository(Protocol):
 
     def list_users(self) -> list[User]: ...
     def add_user(self, user: User) -> User: ...
+
+    def list_exports(self) -> list[ExportRecord]: ...
+    def append_exports(self, exports: list[ExportRecord]) -> None: ...
 
     def invalidate_cache(self) -> None: ...
     def health_check(self) -> tuple[bool, str | None]: ...
@@ -284,6 +311,40 @@ def _row_to_user(row: list[str]) -> User:
         name=_cell(row, 1),
         role=_cell(row, 2) or "staff",  # type: ignore[arg-type]
         active=active,
+    )
+
+
+def _export_to_row(record: ExportRecord) -> list[str | int | float]:
+    return [
+        record.export_id,
+        record.timestamp,
+        record.shipment_no,
+        record.ship_to_country,
+        record.customer_name,
+        record.batch_id,
+        record.sku,
+        record.batch_no,
+        _to_raw_number(record.qty),
+        _to_raw_number(record.amount_usd),
+        _to_raw_number(record.fx_rate_inr_per_usd),
+        record.user_email,
+    ]
+
+
+def _row_to_export(row: list[str]) -> ExportRecord:
+    return ExportRecord(
+        export_id=_cell(row, 0),
+        timestamp=_cell(row, 1),
+        shipment_no=_cell(row, 2),
+        ship_to_country=_cell(row, 3),
+        customer_name=_cell(row, 4),
+        batch_id=_cell(row, 5),
+        sku=_cell(row, 6),
+        batch_no=_cell(row, 7),
+        qty=_parse_decimal(_cell(row, 8)),
+        amount_usd=_parse_decimal(_cell(row, 9)),
+        fx_rate_inr_per_usd=_parse_decimal(_cell(row, 10), default="84"),
+        user_email=_cell(row, 11),
     )
 
 
@@ -582,6 +643,14 @@ class GoogleSheetsRepository:
             raise DuplicateRecordError(f"User {user.email!r} already exists")
         self._append_rows(USERS_TAB, [_user_to_row(user)])
         return user
+
+    # -- Exports ------------------------------------------------------------
+
+    def list_exports(self) -> list[ExportRecord]:
+        return [_row_to_export(row) for row in self._read_rows(EXPORTS_TAB)]
+
+    def append_exports(self, exports: list[ExportRecord]) -> None:
+        self._append_rows(EXPORTS_TAB, [_export_to_row(e) for e in exports])
 
     # -- Health -------------------------------------------------------------
 
@@ -1005,6 +1074,14 @@ class ExcelRepository:
             raise DuplicateRecordError(f"User {user.email!r} already exists")
         self._append_rows(USERS_TAB, [_user_to_row(user)])
         return user
+
+    # -- Exports ------------------------------------------------------------
+
+    def list_exports(self) -> list[ExportRecord]:
+        return [_row_to_export(row) for row in self._read_rows(EXPORTS_TAB)]
+
+    def append_exports(self, exports: list[ExportRecord]) -> None:
+        self._append_rows(EXPORTS_TAB, [_export_to_row(e) for e in exports])
 
     # -- Health -------------------------------------------------------------
 

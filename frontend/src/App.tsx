@@ -12,6 +12,7 @@ import { ProductsPage } from './pages/ProductsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { PurchasePage } from './pages/PurchasePage';
 import { SalesPage } from './pages/SalesPage';
+import { ExportsPage } from './pages/ExportsPage';
 import { StockByBatchPage } from './pages/StockByBatchPage';
 import { AdjustmentsPage } from './pages/AdjustmentsPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -105,6 +106,8 @@ export function App() {
         return <PurchasePage />;
       case 'sales':
         return <SalesPage />;
+      case 'exports':
+        return <ExportsPage />;
       case 'stock':
         return <StockByBatchPage />;
       case 'adjustments':

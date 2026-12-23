@@ -28,6 +28,8 @@ from app.auth import PasswordStore  # noqa: E402
 from app.config import IST, Settings, today_ist  # noqa: E402
 from app.models import (  # noqa: E402
     Batch,
+    ExportLineRequest,
+    ExportRequest,
     Movement,
     Product,
     Supplier,
@@ -43,7 +45,7 @@ from app.repository import (  # noqa: E402
     setup_excel_workbook,
     setup_spreadsheet,
 )
-from app.service import compute_batch_quantities  # noqa: E402
+from app.service import ConflictError, InventoryService, compute_batch_quantities  # noqa: E402
 
 SAMPLE_SUPPLIERS: list[Supplier] = [
     Supplier(supplier_id="SUP-001", name="Mahyco Seeds Distribution", phone="9822011001", gstin="27AAACM1234A1Z1", licence_no="MH-SD-1001"),
@@ -322,6 +324,55 @@ def seed_users(repo: InventoryRepository, password_store: PasswordStore | None =
     return added
 
 
+SAMPLE_EXPORTS: list[ExportRequest] = [
+    ExportRequest(
+        request_id="SEED-EXP-001",
+        shipment_no="SHP-2026-001",
+        ship_to_country="Nepal",
+        customer_name="Himalaya Agri Traders Pvt Ltd",
+        fx_rate_inr_per_usd=Decimal("84"),
+        lines=[
+            ExportLineRequest(sku="SEED-COT-01", qty=Decimal("6")),
+            ExportLineRequest(sku="PEST-IMI-01", qty=Decimal("5")),
+        ],
+    ),
+    ExportRequest(
+        request_id="SEED-EXP-002",
+        shipment_no="SHP-2026-002",
+        ship_to_country="Kenya",
+        customer_name="Rift Valley Farm Inputs Ltd",
+        fx_rate_inr_per_usd=Decimal("84"),
+        lines=[
+            ExportLineRequest(sku="FERT-DAP-02", qty=Decimal("8")),
+            ExportLineRequest(sku="PEST-GLY-03", qty=Decimal("4")),
+        ],
+    ),
+    ExportRequest(
+        request_id="SEED-EXP-003",
+        shipment_no="SHP-2026-003",
+        ship_to_country="UAE",
+        customer_name="Al Barakah Greenhouse LLC",
+        fx_rate_inr_per_usd=Decimal("84"),
+        lines=[
+            ExportLineRequest(sku="FERT-NUR-06", qty=Decimal("10")),
+        ],
+    ),
+]
+
+
+def seed_exports(repo: InventoryRepository, user_email: str = "admin@local") -> int:
+    svc = InventoryService(repo, user_email=user_email)
+    added = 0
+    for req in SAMPLE_EXPORTS:
+        try:
+            res = svc.record_export(req, user_email=user_email)
+            if not res.duplicate:
+                added += len(res.exports)
+        except ConflictError as exc:
+            print(f"  [skip export {req.shipment_no}]: {exc}")
+    return added
+
+
 def main() -> int:
     try:
         settings = Settings.from_env()
@@ -337,6 +388,7 @@ def main() -> int:
         added = seed_repository(repo, user_email=settings.default_user_email)
         pw_store = PasswordStore(settings.resolve_auth_file())
         added["users"] = seed_users(repo, pw_store)
+        added["exports"] = seed_exports(repo, user_email="admin@local")
     except (RepositoryError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

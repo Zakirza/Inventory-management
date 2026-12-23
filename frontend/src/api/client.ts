@@ -4,6 +4,9 @@ import type {
   BatchStockView,
   DashboardSummary,
   ExpiryStatus,
+  ExportLinePayload,
+  ExportPreviewResult,
+  ExportResult,
   HealthResponse,
   MovementType,
   Product,
@@ -52,6 +55,15 @@ export function fmtCurrency(value: string | number | null | undefined): string {
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return `₹${value ?? '0'}`;
   return `₹${num.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function fmtUsd(value: string | number | null | undefined): string {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num)) return `$${value ?? '0'}`;
+  return `$${num.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -172,6 +184,27 @@ export const api = {
     }),
   createSale: (payload: { request_id: string; lines: SaleLinePayload[] }) =>
     request<SaleResult>('/sales', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Export Products (outbound shipments in USD)
+  listExports: (params?: { search?: string; country?: string; sku?: string }) =>
+    request<Array<Record<string, string>>>(`/exports${buildQuery(params ?? {})}`),
+  previewExport: (fxRate: string | number, lines: ExportLinePayload[]) =>
+    request<ExportPreviewResult>('/exports/preview', {
+      method: 'POST',
+      body: JSON.stringify({ fx_rate_inr_per_usd: fxRate, lines }),
+    }),
+  createExport: (payload: {
+    request_id: string;
+    shipment_no: string;
+    ship_to_country: string;
+    customer_name: string;
+    fx_rate_inr_per_usd: string | number;
+    lines: ExportLinePayload[];
+  }) =>
+    request<ExportResult>('/exports', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

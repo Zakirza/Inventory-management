@@ -29,11 +29,14 @@ const REPORT_TABS: Array<{ id: ReportType; label: string }> = [
   { id: 'movements', label: 'Movements Ledger' },
   { id: 'low_stock', label: 'Low Stock' },
   { id: 'expiry', label: 'Expiry Report' },
+  { id: 'suppliers', label: 'Suppliers' },
+  { id: 'exports', label: 'Export Products' },
 ];
 
 export function ReportsPage() {
   const [reportType, setReportType] = useState<ReportType>('stock_summary');
   const [category, setCategory] = useState('');
+  const [search, setSearch] = useState('');
   const [sku, setSku] = useState('');
   const [movementType, setMovementType] = useState<MovementType | ''>('');
   const [dateFrom, setDateFrom] = useState('');
@@ -44,8 +47,21 @@ export function ReportsPage() {
   const [err, setErr] = useState('');
 
   const buildFilters = () => ({
-    category: reportType === 'movements' ? undefined : category || undefined,
-    sku: reportType === 'batch_stock' || reportType === 'expiry' || reportType === 'movements' ? sku || undefined : undefined,
+    category:
+      reportType === 'movements' || reportType === 'exports'
+        ? undefined
+        : category || undefined,
+    search:
+      reportType === 'suppliers' || reportType === 'exports'
+        ? search || undefined
+        : undefined,
+    sku:
+      reportType === 'batch_stock' ||
+      reportType === 'expiry' ||
+      reportType === 'movements' ||
+      reportType === 'exports'
+        ? sku || undefined
+        : undefined,
     type: reportType === 'movements' ? movementType || undefined : undefined,
     date_from: reportType === 'movements' ? dateFrom || undefined : undefined,
     date_to: reportType === 'movements' ? dateTo || undefined : undefined,
@@ -99,7 +115,7 @@ export function ReportsPage() {
       </Paper>
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} flexWrap="wrap">
-        {reportType !== 'movements' && (
+        {reportType !== 'movements' && reportType !== 'exports' && (
           <TextField
             size="small"
             select
@@ -115,7 +131,20 @@ export function ReportsPage() {
           </TextField>
         )}
 
-        {(reportType === 'batch_stock' || reportType === 'expiry' || reportType === 'movements') && (
+        {(reportType === 'suppliers' || reportType === 'exports') && (
+          <TextField
+            size="small"
+            label={reportType === 'exports' ? 'Search shipment / customer' : 'Search supplier'}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            sx={{ width: { xs: '100%', md: 220 } }}
+          />
+        )}
+
+        {(reportType === 'batch_stock' ||
+          reportType === 'expiry' ||
+          reportType === 'movements' ||
+          reportType === 'exports') && (
           <TextField
             size="small"
             label="SKU filter"

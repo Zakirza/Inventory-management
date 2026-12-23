@@ -12,7 +12,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MovementType = Literal["purchase", "sale", "adjustment"]
 ProductCategory = Literal["seed", "fertiliser", "pesticide"]
 ExpiryStatus = Literal["ok", "expiring_soon", "expired", "no_expiry"]
-ReportType = Literal["stock_summary", "batch_stock", "movements", "low_stock", "expiry"]
+ReportType = Literal[
+    "stock_summary",
+    "batch_stock",
+    "movements",
+    "low_stock",
+    "expiry",
+    "suppliers",
+    "exports",
+]
 UserRole = Literal["admin", "staff", "viewer"]
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -152,6 +160,81 @@ class Movement(BaseModel):
     qty: Decimal
     unit_price: Decimal = Field(..., ge=0)
     user_email: str = Field(..., min_length=1, max_length=200)
+
+
+class ExportRecord(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    export_id: str = Field(..., min_length=1, max_length=160)
+    timestamp: str = Field(..., min_length=1, max_length=64)
+    shipment_no: str = Field(..., min_length=1, max_length=80)
+    ship_to_country: str = Field(..., min_length=1, max_length=100)
+    customer_name: str = Field(..., min_length=1, max_length=160)
+    batch_id: str = Field(..., min_length=1, max_length=128)
+    sku: str = Field(..., min_length=1, max_length=64)
+    batch_no: str = Field(..., min_length=1, max_length=64)
+    qty: Decimal = Field(..., gt=0)
+    amount_usd: Decimal = Field(..., ge=0)
+    fx_rate_inr_per_usd: Decimal = Field(..., gt=0)
+    user_email: str = Field(..., min_length=1, max_length=200)
+
+
+class ExportLineRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    sku: str = Field(..., min_length=1, max_length=64)
+    qty: Decimal = Field(..., gt=0)
+    unit_price_usd: Decimal | None = Field(default=None, ge=0)
+
+
+class ExportPreviewRequest(BaseModel):
+    fx_rate_inr_per_usd: Decimal = Field(default=Decimal("84"), gt=0)
+    lines: list[ExportLineRequest] = Field(..., min_length=1)
+
+
+class ExportRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    request_id: str = Field(..., min_length=1, max_length=80)
+    shipment_no: str = Field(..., min_length=1, max_length=80)
+    ship_to_country: str = Field(..., min_length=1, max_length=100)
+    customer_name: str = Field(..., min_length=1, max_length=160)
+    fx_rate_inr_per_usd: Decimal = Field(default=Decimal("84"), gt=0)
+    lines: list[ExportLineRequest] = Field(..., min_length=1)
+
+
+class ExportBatchAllocation(BaseModel):
+    line_index: int
+    sku: str
+    product_name: str
+    batch_id: str
+    batch_no: str
+    expiry_date: date | None
+    qty: Decimal
+    unit_price_usd: Decimal
+    amount_usd: Decimal
+
+
+class ExportPreviewResult(BaseModel):
+    fx_rate_inr_per_usd: Decimal
+    allocations: list[ExportBatchAllocation]
+    total_qty: Decimal
+    total_amount_usd: Decimal
+
+
+class ExportResult(BaseModel):
+    request_id: str
+    shipment_no: str
+    ship_to_country: str
+    customer_name: str
+    fx_rate_inr_per_usd: Decimal
+    duplicate: bool = False
+    recovered: bool = False
+    allocations: list[ExportBatchAllocation]
+    exports: list[ExportRecord]
+    movements: list[Movement]
+    total_qty: Decimal
+    total_amount_usd: Decimal
 
 
 class User(BaseModel):

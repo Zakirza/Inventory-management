@@ -22,10 +22,12 @@ import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
+import PublicIcon from '@mui/icons-material/Public';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import TuneIcon from '@mui/icons-material/Tune';
 import LayersIcon from '@mui/icons-material/Layers';
 import type { AuthUser, HealthResponse, PageId } from '../types/inventory';
+import { HelpChatbot } from './HelpChatbot';
 
 const DRAWER_WIDTH = 240;
 
@@ -35,6 +37,7 @@ const NAV_ITEMS: Array<{ id: PageId; label: string; icon: ReactNode }> = [
   { id: 'suppliers', label: 'Suppliers', icon: <LocalShippingIcon /> },
   { id: 'purchases', label: 'Purchase Entry', icon: <ShoppingCartIcon /> },
   { id: 'sales', label: 'Sales Entry', icon: <PointOfSaleIcon /> },
+  { id: 'exports', label: 'Export Products', icon: <PublicIcon /> },
   { id: 'stock', label: 'Stock by Batch', icon: <LayersIcon /> },
   { id: 'adjustments', label: 'Adjustments', icon: <TuneIcon /> },
   { id: 'reports', label: 'Reports & CSV', icon: <AssessmentIcon /> },
@@ -222,11 +225,14 @@ export function Layout({
           flexGrow: 1,
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
           p: { xs: 2, sm: 3 },
+          pb: { xs: 10, sm: 10 },
           mt: 8,
         }}
       >
         {children}
       </Box>
+
+      <HelpChatbot onNavigate={onNavigate} />
     </Box>
   );
 }

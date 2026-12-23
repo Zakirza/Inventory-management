@@ -20,6 +20,7 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import DownloadIcon from '@mui/icons-material/Download';
 import EditIcon from '@mui/icons-material/Edit';
 import { api } from '../api/client';
 import type { Supplier } from '../types/inventory';
@@ -42,6 +43,7 @@ export function SuppliersPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Supplier>(EMPTY_SUPPLIER);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [formErr, setFormErr] = useState('');
 
   const loadSuppliers = async () => {
@@ -122,6 +124,21 @@ export function SuppliersPage() {
           Search
         </Button>
         <Box sx={{ flexGrow: 1 }} />
+        <Button
+          variant="outlined"
+          startIcon={<DownloadIcon />}
+          disabled={exporting}
+          onClick={() => {
+            setExporting(true);
+            setErr('');
+            api
+              .downloadReportCsv('suppliers', { search: search || undefined })
+              .catch((e) => setErr(e instanceof Error ? e.message : 'Export failed'))
+              .finally(() => setExporting(false));
+          }}
+        >
+          {exporting ? 'Exporting...' : 'Export CSV'}
+        </Button>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
           Add Supplier
         </Button>

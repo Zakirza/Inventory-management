@@ -6,7 +6,9 @@ export type ReportType =
   | 'batch_stock'
   | 'movements'
   | 'low_stock'
-  | 'expiry';
+  | 'expiry'
+  | 'suppliers'
+  | 'exports';
 
 export type PageId =
   | 'dashboard'
@@ -14,6 +16,7 @@ export type PageId =
   | 'suppliers'
   | 'purchases'
   | 'sales'
+  | 'exports'
   | 'stock'
   | 'adjustments'
   | 'reports';
@@ -152,6 +155,40 @@ export interface SaleResult extends SalePreviewResult {
   request_id: string;
   duplicate: boolean;
   movements: Movement[];
+}
+
+export interface ExportLinePayload {
+  sku: string;
+  qty: string | number;
+  unit_price_usd?: string | number | null;
+}
+
+export interface ExportBatchAllocation {
+  line_index: number;
+  sku: string;
+  product_name: string;
+  batch_id: string;
+  batch_no: string;
+  expiry_date: string | null;
+  qty: string | number;
+  unit_price_usd: string | number;
+  amount_usd: string | number;
+}
+
+export interface ExportPreviewResult {
+  fx_rate_inr_per_usd: string | number;
+  allocations: ExportBatchAllocation[];
+  total_qty: string | number;
+  total_amount_usd: string | number;
+}
+
+export interface ExportResult extends ExportPreviewResult {
+  request_id: string;
+  shipment_no: string;
+  ship_to_country: string;
+  customer_name: string;
+  duplicate: boolean;
+  recovered: boolean;
 }
 
 export interface AdjustmentResult {

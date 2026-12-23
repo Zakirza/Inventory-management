@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.models import Batch, Movement, Product, Supplier, User
+from app.models import Batch, ExportRecord, Movement, Product, Supplier, User
 from app.repository import DuplicateRecordError, RecordNotFoundError, RepositoryError
 
 
@@ -13,7 +13,9 @@ class FakeRepository:
         self.batches: list[Batch] = []
         self.movements: list[Movement] = []
         self.users: list[User] = []
+        self.exports: list[ExportRecord] = []
         self.fail_next_append_movements: int = 0
+        self.fail_next_append_exports: int = 0
         self.cache_invalidations: int = 0
 
     def list_products(self) -> list[Product]:
@@ -73,6 +75,15 @@ class FakeRepository:
             raise DuplicateRecordError(f"User {user.email!r} already exists")
         self.users.append(user.model_copy())
         return user.model_copy()
+
+    def list_exports(self) -> list[ExportRecord]:
+        return [e.model_copy() for e in self.exports]
+
+    def append_exports(self, exports: list[ExportRecord]) -> None:
+        if self.fail_next_append_exports > 0:
+            self.fail_next_append_exports -= 1
+            raise RepositoryError("Simulated failure while appending exports")
+        self.exports.extend(e.model_copy() for e in exports)
 
     def invalidate_cache(self) -> None:
         self.cache_invalidations += 1

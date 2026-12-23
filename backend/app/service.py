@@ -19,6 +19,12 @@ from .models import (
     BatchStockView,
     DashboardSummary,
     ExpiryStatus,
+    ExportBatchAllocation,
+    ExportLineRequest,
+    ExportPreviewResult,
+    ExportRecord,
+    ExportRequest,
+    ExportResult,
     Movement,
     MovementType,
     Product,
@@ -107,6 +113,14 @@ def _batch_id_for_purchase_line(request_id: str, line_index: int) -> str:
 
 def _movement_id_for(request_id: str, line_index: int, split_index: int) -> str:
     return f"REQ::{request_id}::L{line_index}::S{split_index}"
+
+
+def _export_prefix(request_id: str) -> str:
+    return f"EXP::{request_id}::"
+
+
+def _export_id_for(request_id: str, line_index: int, split_index: int) -> str:
+    return f"EXP::{request_id}::L{line_index}::S{split_index}"
 
 
 def _expiry_status_for(
@@ -806,6 +820,360 @@ class InventoryService:
                 total_amount=total_amount,
             )
 
+    # -- Export Products (FEFO + shipment metadata + USD per batch) ---------
+
+    def _plan_export_allocations(
+        self,
+        lines: list[ExportLineRequest],
+        fx_rate: Decimal,
+        products: dict[str, Product],
+        batches: list[Batch],
+        movements: list[Movement],
+        today: date,
+    ) -> list[ExportBatchAllocation]:
+        if fx_rate <= 0:
+            raise ValidationError("fx_rate_inr_per_usd must be greater than 0")
+
+        sale_lines: list[SaleLineRequest] = []
+        line_usd_prices: list[Decimal] = []
+        for idx, line in enumerate(lines):
+            product = products.get(line.sku)
+            if product is None:
+                raise NotFoundError(
+                    f"Line {idx + 1}: Product SKU {line.sku!r} not found"
+                )
+            unit_usd = (
+                quantize_price(line.unit_price_usd)
+                if line.unit_price_usd is not None
+                else quantize_price(product.selling_price / fx_rate)
+            )
+            unit_inr = quantize_price(unit_usd * fx_rate)
+            line_usd_prices.append(unit_usd)
+            sale_lines.append(
+                SaleLineRequest(sku=line.sku, qty=line.qty, unit_price=unit_inr)
+            )
+
+        base_allocs = self._plan_fefo_allocations(
+            sale_lines, products, batches, movements, today
+        )
+        return [
+            ExportBatchAllocation(
+                line_index=a.line_index,
+                sku=a.sku,
+                product_name=a.product_name,
+                batch_id=a.batch_id,
+                batch_no=a.batch_no,
+                expiry_date=a.expiry_date,
+                qty=a.qty,
+                unit_price_usd=line_usd_prices[a.line_index],
+                amount_usd=quantize_price(a.qty * line_usd_prices[a.line_index]),
+            )
+            for a in base_allocs
+        ]
+
+    def preview_export(
+        self, lines: list[ExportLineRequest], fx_rate_inr_per_usd: Decimal
+    ) -> ExportPreviewResult:
+        products = {p.sku: p for p in self._repo.list_products()}
+        batches = self._repo.list_batches()
+        movements = self._repo.list_movements()
+        fx_rate = quantize_price(fx_rate_inr_per_usd)
+        allocations = self._plan_export_allocations(
+            lines, fx_rate, products, batches, movements, self._today()
+        )
+        total_qty = quantize_qty(sum((a.qty for a in allocations), Decimal("0")))
+        total_usd = quantize_price(
+            sum((a.amount_usd for a in allocations), Decimal("0"))
+        )
+        return ExportPreviewResult(
+            fx_rate_inr_per_usd=fx_rate,
+            allocations=allocations,
+            total_qty=total_qty,
+            total_amount_usd=total_usd,
+        )
+
+    def record_export(
+        self, request: ExportRequest, *, user_email: str | None = None
+    ) -> ExportResult:
+        request_id = _validate_request_id(request.request_id)
+        actor_email = (user_email or self._user_email).strip() or self._user_email
+        mv_prefix = _movement_prefix(request_id)
+        exp_prefix = _export_prefix(request_id)
+        fx_rate = quantize_price(request.fx_rate_inr_per_usd)
+
+        with self._lock:
+            products = {p.sku: p for p in self._repo.list_products()}
+            batches = self._repo.list_batches()
+            batch_map = {b.batch_id: b for b in batches}
+            existing_movements = self._repo.list_movements()
+            existing_exports = self._repo.list_exports()
+
+            prior_mvs = [
+                m for m in existing_movements if m.movement_id.startswith(mv_prefix)
+            ]
+            prior_exps = [
+                e for e in existing_exports if e.export_id.startswith(exp_prefix)
+            ]
+
+            if prior_mvs and len(prior_exps) >= len(prior_mvs):
+                allocs = []
+                for exp in prior_exps:
+                    batch = batch_map.get(exp.batch_id)
+                    prod = products.get(exp.sku)
+                    line_idx = 0
+                    m = re.search(r"::L(\d+)::S\d+$", exp.export_id)
+                    if m:
+                        line_idx = int(m.group(1))
+                    unit_usd = (
+                        quantize_price(exp.amount_usd / exp.qty)
+                        if exp.qty > 0
+                        else Decimal("0")
+                    )
+                    allocs.append(
+                        ExportBatchAllocation(
+                            line_index=line_idx,
+                            sku=exp.sku,
+                            product_name=prod.name if prod else exp.sku,
+                            batch_id=exp.batch_id,
+                            batch_no=exp.batch_no,
+                            expiry_date=batch.expiry_date if batch else None,
+                            qty=quantize_qty(exp.qty),
+                            unit_price_usd=unit_usd,
+                            amount_usd=quantize_price(exp.amount_usd),
+                        )
+                    )
+                total_qty = quantize_qty(sum((a.qty for a in allocs), Decimal("0")))
+                total_usd = quantize_price(
+                    sum((a.amount_usd for a in allocs), Decimal("0"))
+                )
+                return ExportResult(
+                    request_id=request_id,
+                    shipment_no=prior_exps[0].shipment_no,
+                    ship_to_country=prior_exps[0].ship_to_country,
+                    customer_name=prior_exps[0].customer_name,
+                    fx_rate_inr_per_usd=prior_exps[0].fx_rate_inr_per_usd,
+                    duplicate=True,
+                    recovered=False,
+                    allocations=allocs,
+                    exports=prior_exps,
+                    movements=prior_mvs,
+                    total_qty=total_qty,
+                    total_amount_usd=total_usd,
+                )
+
+            if prior_mvs and len(prior_exps) < len(prior_mvs):
+                # Recovery path: movements were recorded earlier, Exports write failed.
+                existing_exp_ids = {e.export_id for e in prior_exps}
+                missing_exports: list[ExportRecord] = []
+                all_exports: list[ExportRecord] = list(prior_exps)
+                all_allocs: list[ExportBatchAllocation] = []
+                for mv in prior_mvs:
+                    match = re.search(r"::L(\d+)::S(\d+)$", mv.movement_id)
+                    line_idx = int(match.group(1)) if match else 0
+                    split_idx = int(match.group(2)) if match else 0
+                    exp_id = _export_id_for(request_id, line_idx, split_idx)
+                    batch = batch_map.get(mv.batch_id)
+                    sku = batch.sku if batch else ""
+                    prod = products.get(sku)
+                    abs_qty = quantize_qty(abs(mv.qty))
+                    line_override = (
+                        request.lines[line_idx].unit_price_usd
+                        if line_idx < len(request.lines)
+                        else None
+                    )
+                    unit_usd = (
+                        quantize_price(line_override)
+                        if line_override is not None
+                        else quantize_price(mv.unit_price / fx_rate)
+                    )
+                    amount_usd = quantize_price(abs_qty * unit_usd)
+                    all_allocs.append(
+                        ExportBatchAllocation(
+                            line_index=line_idx,
+                            sku=sku,
+                            product_name=prod.name if prod else sku,
+                            batch_id=mv.batch_id,
+                            batch_no=batch.batch_no if batch else mv.batch_id,
+                            expiry_date=batch.expiry_date if batch else None,
+                            qty=abs_qty,
+                            unit_price_usd=unit_usd,
+                            amount_usd=amount_usd,
+                        )
+                    )
+                    if exp_id not in existing_exp_ids:
+                        rec = ExportRecord(
+                            export_id=exp_id,
+                            timestamp=mv.timestamp,
+                            shipment_no=request.shipment_no,
+                            ship_to_country=request.ship_to_country,
+                            customer_name=request.customer_name,
+                            batch_id=mv.batch_id,
+                            sku=sku,
+                            batch_no=batch.batch_no if batch else mv.batch_id,
+                            qty=abs_qty,
+                            amount_usd=amount_usd,
+                            fx_rate_inr_per_usd=fx_rate,
+                            user_email=mv.user_email,
+                        )
+                        missing_exports.append(rec)
+                        all_exports.append(rec)
+                if missing_exports:
+                    self._repo.append_exports(missing_exports)
+                total_qty = quantize_qty(sum((a.qty for a in all_allocs), Decimal("0")))
+                total_usd = quantize_price(
+                    sum((a.amount_usd for a in all_allocs), Decimal("0"))
+                )
+                return ExportResult(
+                    request_id=request_id,
+                    shipment_no=request.shipment_no,
+                    ship_to_country=request.ship_to_country,
+                    customer_name=request.customer_name,
+                    fx_rate_inr_per_usd=fx_rate,
+                    duplicate=False,
+                    recovered=True,
+                    allocations=all_allocs,
+                    exports=all_exports,
+                    movements=prior_mvs,
+                    total_qty=total_qty,
+                    total_amount_usd=total_usd,
+                )
+
+            allocations = self._plan_export_allocations(
+                request.lines,
+                fx_rate,
+                products,
+                batches,
+                existing_movements,
+                self._today(),
+            )
+            timestamp = self._now_iso()
+            split_counters: dict[int, int] = defaultdict(int)
+            new_movements: list[Movement] = []
+            new_exports: list[ExportRecord] = []
+
+            for alloc in allocations:
+                split_idx = split_counters[alloc.line_index]
+                split_counters[alloc.line_index] += 1
+                unit_inr = quantize_price(alloc.unit_price_usd * fx_rate)
+                new_movements.append(
+                    Movement(
+                        movement_id=_movement_id_for(
+                            request_id, alloc.line_index, split_idx
+                        ),
+                        timestamp=timestamp,
+                        batch_id=alloc.batch_id,
+                        type="sale",
+                        qty=-alloc.qty,
+                        unit_price=unit_inr,
+                        user_email=actor_email,
+                    )
+                )
+                new_exports.append(
+                    ExportRecord(
+                        export_id=_export_id_for(
+                            request_id, alloc.line_index, split_idx
+                        ),
+                        timestamp=timestamp,
+                        shipment_no=request.shipment_no,
+                        ship_to_country=request.ship_to_country,
+                        customer_name=request.customer_name,
+                        batch_id=alloc.batch_id,
+                        sku=alloc.sku,
+                        batch_no=alloc.batch_no,
+                        qty=alloc.qty,
+                        amount_usd=alloc.amount_usd,
+                        fx_rate_inr_per_usd=fx_rate,
+                        user_email=actor_email,
+                    )
+                )
+
+            self._repo.append_movements(new_movements)
+            try:
+                self._repo.append_exports(new_exports)
+            except RepositoryError as exc:
+                self._repo.invalidate_cache()
+                raise PartialWriteError(
+                    "Export stock movements were deducted, but saving shipment details failed. "
+                    f"Retry with the same request_id ({request_id!r}) to finish safely "
+                    "without deducting stock twice.",
+                    request_id=request_id,
+                ) from exc
+
+            total_qty = quantize_qty(sum((a.qty for a in allocations), Decimal("0")))
+            total_usd = quantize_price(
+                sum((a.amount_usd for a in allocations), Decimal("0"))
+            )
+            return ExportResult(
+                request_id=request_id,
+                shipment_no=request.shipment_no,
+                ship_to_country=request.ship_to_country,
+                customer_name=request.customer_name,
+                fx_rate_inr_per_usd=fx_rate,
+                duplicate=False,
+                recovered=False,
+                allocations=allocations,
+                exports=new_exports,
+                movements=new_movements,
+                total_qty=total_qty,
+                total_amount_usd=total_usd,
+            )
+
+    def list_exports(
+        self,
+        *,
+        search: str | None = None,
+        country: str | None = None,
+        sku: str | None = None,
+    ) -> list[dict[str, str]]:
+        products = {p.sku: p for p in self._repo.list_products()}
+        batches = {b.batch_id: b for b in self._repo.list_batches()}
+        exports = self._repo.list_exports()
+
+        rows: list[dict[str, str]] = []
+        q = search.strip().lower() if search else ""
+        c_filter = country.strip().lower() if country else ""
+        sku_filter = sku.strip().lower() if sku else ""
+
+        for exp in exports:
+            prod = products.get(exp.sku)
+            batch = batches.get(exp.batch_id)
+            if c_filter and c_filter not in exp.ship_to_country.lower():
+                continue
+            if sku_filter and exp.sku.lower() != sku_filter:
+                continue
+            if q and not (
+                q in exp.shipment_no.lower()
+                or q in exp.customer_name.lower()
+                or q in exp.ship_to_country.lower()
+                or q in exp.batch_no.lower()
+                or q in exp.sku.lower()
+                or (prod and q in prod.name.lower())
+            ):
+                continue
+            rows.append(
+                {
+                    "export_id": exp.export_id,
+                    "timestamp": exp.timestamp,
+                    "shipment": exp.shipment_no,
+                    "ship_to_country": exp.ship_to_country,
+                    "customer_name": exp.customer_name,
+                    "sku": exp.sku,
+                    "product_name": prod.name if prod else exp.sku,
+                    "batch_no": exp.batch_no,
+                    "batch_id": exp.batch_id,
+                    "expiry_date": format_date(batch.expiry_date) if batch else "",
+                    "qty": decimal_to_str(quantize_qty(exp.qty)),
+                    "unit": prod.unit if prod else "",
+                    "amount_usd": f"{quantize_price(exp.amount_usd):.2f}",
+                    "fx_rate_inr_per_usd": decimal_to_str(
+                        quantize_price(exp.fx_rate_inr_per_usd)
+                    ),
+                    "user_email": exp.user_email,
+                }
+            )
+        rows.sort(key=lambda r: (r["timestamp"], r["export_id"]), reverse=True)
+        return rows
+
     # -- Adjustments (reason shown in confirmation; no extra sheet columns) -
 
     def record_adjustment(
@@ -1020,6 +1388,60 @@ class InventoryService:
                 date_from=date_from,
                 date_to=date_to,
             )
+        if report_type == "suppliers":
+            suppliers = self.list_suppliers(search=search)
+            products = {p.sku: p for p in self._repo.list_products()}
+            batches = self._repo.list_batches()
+            qty_map = compute_batch_quantities(self._repo.list_movements())
+            cat_filter = category.strip().lower() if category else None
+
+            batches_by_supplier: dict[str, list[Batch]] = defaultdict(list)
+            for b in batches:
+                prod = products.get(b.sku)
+                if cat_filter and (prod is None or prod.category != cat_filter):
+                    continue
+                batches_by_supplier[b.supplier_id].append(b)
+
+            out: list[dict[str, str]] = []
+            for sup in suppliers:
+                sup_batches = batches_by_supplier.get(sup.supplier_id, [])
+                if cat_filter and not sup_batches:
+                    continue
+                sku_set = {b.sku for b in sup_batches}
+                product_names = sorted(
+                    {
+                        products[s].name if s in products else s
+                        for s in sku_set
+                    }
+                )
+                active_batches = 0
+                total_qty = Decimal("0")
+                stock_value = Decimal("0")
+                for b in sup_batches:
+                    qty = qty_map.get(b.batch_id, Decimal("0"))
+                    if qty > 0:
+                        active_batches += 1
+                        total_qty += qty
+                        stock_value += qty * b.cost_price
+                out.append(
+                    {
+                        "supplier_id": sup.supplier_id,
+                        "name": sup.name,
+                        "phone": sup.phone,
+                        "gstin": sup.gstin,
+                        "licence_no": sup.licence_no,
+                        "product_count": str(len(sku_set)),
+                        "products_supplied": ", ".join(product_names),
+                        "active_batches": str(active_batches),
+                        "total_qty_in_stock": decimal_to_str(quantize_qty(total_qty)),
+                        "stock_value_at_cost": decimal_to_str(
+                            quantize_price(stock_value)
+                        ),
+                    }
+                )
+            return out
+        if report_type == "exports":
+            return self.list_exports(search=search, sku=sku)
         raise ValidationError(f"Unsupported report type: {report_type!r}")
 
     def export_report_csv(
@@ -1100,6 +1522,35 @@ class InventoryService:
                 "type",
                 "qty",
                 "unit_price",
+                "user_email",
+            ],
+            "suppliers": [
+                "supplier_id",
+                "name",
+                "phone",
+                "gstin",
+                "licence_no",
+                "product_count",
+                "products_supplied",
+                "active_batches",
+                "total_qty_in_stock",
+                "stock_value_at_cost",
+            ],
+            "exports": [
+                "export_id",
+                "timestamp",
+                "shipment",
+                "ship_to_country",
+                "customer_name",
+                "sku",
+                "product_name",
+                "batch_no",
+                "batch_id",
+                "expiry_date",
+                "qty",
+                "unit",
+                "amount_usd",
+                "fx_rate_inr_per_usd",
                 "user_email",
             ],
         }

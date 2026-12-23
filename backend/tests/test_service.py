@@ -439,6 +439,20 @@ def test_dashboard_and_csv_export() -> None:
     assert "expired" in csv_text
     assert "expiring_soon" in csv_text
 
+    sup_rows = svc.get_report_rows("suppliers")
+    assert len(sup_rows) == 1
+    assert sup_rows[0]["supplier_id"] == "SUP-1"
+    assert sup_rows[0]["product_count"] == "1"
+    assert sup_rows[0]["products_supplied"] == "Hybrid Cotton Seed"
+    assert sup_rows[0]["active_batches"] == "2"
+    assert sup_rows[0]["total_qty_in_stock"] == "9"
+    assert sup_rows[0]["stock_value_at_cost"] == "6300"
+
+    sup_file, sup_csv = svc.export_report_csv("suppliers")
+    assert sup_file == "suppliers_2026-06-15.csv"
+    assert "products_supplied" in sup_csv
+    assert "Hybrid Cotton Seed" in sup_csv
+
 
 def test_invalid_request_id_rejected() -> None:
     _, svc = make_service()
