@@ -15,6 +15,7 @@ from .models import (
     AdjustmentResult,
     AuthSessionResponse,
     BatchStockView,
+    ChangePasswordRequest,
     DashboardSummary,
     ExpiryStatus,
     ExportPreviewRequest,
@@ -30,6 +31,7 @@ from .models import (
     PurchaseRequest,
     PurchaseResult,
     ReportType,
+    ResetPasswordRequest,
     SalePreviewRequest,
     SalePreviewResult,
     SaleRequest,
@@ -37,6 +39,9 @@ from .models import (
     Supplier,
     SupplierCreate,
     SupplierUpdate,
+    User,
+    UserCreateRequest,
+    UserUpdateRequest,
 )
 from .repository import (
     ExcelRepository,
@@ -227,6 +232,63 @@ def create_app(
     @app.post("/api/auth/logout")
     def auth_logout(response: Response) -> dict[str, bool]:
         response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"ok": True}
+
+    @app.post("/api/auth/change-password")
+    def auth_change_password(
+        payload: ChangePasswordRequest,
+        current_user: AuthSessionResponse = Depends(require_user),
+    ) -> dict[str, bool]:
+        if not pw_store.verify(current_user.email, payload.current_password):
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+        pw_store.set_password(current_user.email, payload.new_password, overwrite=True)
+        return {"ok": True}
+
+    # -- User management (admin only) ---------------------------------------
+
+    @app.get("/api/users", response_model=list[User])
+    def list_users(
+        _: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
+    ) -> list[User]:
+        return svc.list_users()
+
+    @app.post("/api/users", response_model=User, status_code=201)
+    def create_user(
+        payload: UserCreateRequest,
+        _: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
+    ) -> User:
+        new_user = User(
+            email=payload.email,
+            name=payload.name,
+            role=payload.role,
+            active=payload.active,
+        )
+        created = svc.create_user(new_user)
+        pw_store.set_password(created.email, payload.password, overwrite=True)
+        return created
+
+    @app.put("/api/users/{email}", response_model=User)
+    def update_user(
+        email: str,
+        payload: UserUpdateRequest,
+        current_user: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
+    ) -> User:
+        return svc.update_user(email, payload, acting_email=current_user.email)
+
+    @app.post("/api/users/{email}/reset-password")
+    def reset_user_password(
+        email: str,
+        payload: ResetPasswordRequest,
+        _: AuthSessionResponse = Depends(require_admin),
+        svc: InventoryService = Depends(get_service),
+    ) -> dict[str, bool]:
+        target = email.strip().lower()
+        if not any(u.email.lower() == target for u in svc.list_users()):
+            raise NotFoundError(f"User {target!r} not found")
+        pw_store.set_password(target, payload.new_password, overwrite=True)
         return {"ok": True}
 
     @app.get("/api/dashboard", response_model=DashboardSummary)

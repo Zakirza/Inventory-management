@@ -42,6 +42,7 @@ from .models import (
     SupplierCreate,
     SupplierUpdate,
     User,
+    UserUpdateRequest,
     decimal_to_str,
     quantize_price,
     quantize_qty,
@@ -203,6 +204,68 @@ class InventoryService:
             if user.email.lower() == target or user.name.strip().lower() == target:
                 return user
         return None
+
+    def list_users(self) -> list[User]:
+        users = self._repo.list_users()
+        return sorted(users, key=lambda u: (u.role != "admin", u.name.lower(), u.email))
+
+    def create_user(self, user: User) -> User:
+        with self._lock:
+            existing = self._repo.list_users()
+            if any(u.email.lower() == user.email.lower() for u in existing):
+                raise ConflictError(f"User email {user.email!r} already exists")
+            if any(u.name.strip().lower() == user.name.strip().lower() for u in existing):
+                raise ConflictError(f"Username {user.name!r} is already taken")
+            try:
+                return self._repo.add_user(user)
+            except DuplicateRecordError as exc:
+                raise ConflictError(str(exc)) from exc
+
+    def update_user(
+        self,
+        email: str,
+        payload: UserUpdateRequest,
+        *,
+        acting_email: str,
+    ) -> User:
+        target_email = email.strip().lower()
+        actor = acting_email.strip().lower()
+        with self._lock:
+            existing_users = self._repo.list_users()
+            current = next(
+                (u for u in existing_users if u.email.lower() == target_email),
+                None,
+            )
+            if current is None:
+                raise NotFoundError(f"User {target_email!r} not found")
+
+            new_name = payload.name.strip() if payload.name is not None else current.name
+            new_role = payload.role if payload.role is not None else current.role
+            new_active = payload.active if payload.active is not None else current.active
+
+            if target_email == actor:
+                if not new_active:
+                    raise ValidationError("You cannot deactivate your own account.")
+                if new_role != "admin":
+                    raise ValidationError("You cannot remove admin permission from your own account.")
+
+            if any(
+                u.email.lower() != target_email
+                and u.name.strip().lower() == new_name.lower()
+                for u in existing_users
+            ):
+                raise ConflictError(f"Username {new_name!r} is already taken")
+
+            updated = User(
+                email=current.email,
+                name=new_name,
+                role=new_role,
+                active=new_active,
+            )
+            try:
+                return self._repo.update_user(updated)
+            except RecordNotFoundError as exc:
+                raise NotFoundError(str(exc)) from exc
 
     # -- Products -----------------------------------------------------------
 

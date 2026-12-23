@@ -19,7 +19,8 @@ export type PageId =
   | 'exports'
   | 'stock'
   | 'adjustments'
-  | 'reports';
+  | 'reports'
+  | 'users';
 
 export interface Product {
   sku: string;
@@ -208,6 +209,13 @@ export interface AuthUser {
   name: string;
   role: UserRole;
   auth_enabled: boolean;
+}
+
+export interface ManagedUser {
+  email: string;
+  name: string;
+  role: UserRole;
+  active: boolean;
 }
 
 export interface HealthResponse {

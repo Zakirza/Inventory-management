@@ -76,6 +76,13 @@ class FakeRepository:
         self.users.append(user.model_copy())
         return user.model_copy()
 
+    def update_user(self, user: User) -> User:
+        for i, existing in enumerate(self.users):
+            if existing.email.lower() == user.email.lower():
+                self.users[i] = user.model_copy()
+                return user.model_copy()
+        raise RecordNotFoundError(f"User {user.email!r} not found")
+
     def list_exports(self) -> list[ExportRecord]:
         return [e.model_copy() for e in self.exports]
 

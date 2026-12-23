@@ -8,6 +8,7 @@ import type {
   ExportPreviewResult,
   ExportResult,
   HealthResponse,
+  ManagedUser,
   MovementType,
   Product,
   ProductStockSummary,
@@ -18,6 +19,7 @@ import type {
   SalePreviewResult,
   SaleResult,
   Supplier,
+  UserRole,
 } from '../types/inventory';
 
 export class ApiError extends Error {
@@ -130,6 +132,39 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    }),
+  listUsers: () => request<ManagedUser[]>('/users'),
+  createUser: (payload: {
+    email: string;
+    name: string;
+    role: UserRole;
+    active: boolean;
+    password: string;
+  }) =>
+    request<ManagedUser>('/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    email: string,
+    payload: { name?: string; role?: UserRole; active?: boolean },
+  ) =>
+    request<ManagedUser>(`/users/${encodeURIComponent(email)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  resetUserPassword: (email: string, newPassword: string) =>
+    request<{ ok: boolean }>(`/users/${encodeURIComponent(email)}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ new_password: newPassword }),
+    }),
   dashboard: () => request<DashboardSummary>('/dashboard'),
 
   // Products

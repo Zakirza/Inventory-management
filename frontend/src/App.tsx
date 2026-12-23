@@ -16,6 +16,7 @@ import { ExportsPage } from './pages/ExportsPage';
 import { StockByBatchPage } from './pages/StockByBatchPage';
 import { AdjustmentsPage } from './pages/AdjustmentsPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { UsersPage } from './pages/UsersPage';
 
 const agriTheme = createTheme({
   palette: {
@@ -114,6 +115,8 @@ export function App() {
         return <AdjustmentsPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'users':
+        return user ? <UsersPage currentUser={user} onLogout={handleLogout} /> : null;
     }
   };
 
@@ -146,7 +149,6 @@ export function App() {
           onNavigate={setPage}
           health={health}
           user={user}
-          onLogout={handleLogout}
         >
           {renderPage()}
         </Layout>

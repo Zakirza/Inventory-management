@@ -274,6 +274,54 @@ class AuthSessionResponse(BaseModel):
     auth_enabled: bool = True
 
 
+class UserCreateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: str = Field(..., min_length=3, max_length=200)
+    name: str = Field(..., min_length=1, max_length=120)
+    role: UserRole = "staff"
+    active: bool = True
+    password: str = Field(..., min_length=4, max_length=200)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_role(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+
+class UserUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    role: UserRole | None = None
+    active: bool | None = None
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_role(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=200)
+    new_password: str = Field(..., min_length=4, max_length=200)
+
+
+class ResetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=4, max_length=200)
+
+
 # ---------------------------------------------------------------------------
 # Operation requests & responses
 # ---------------------------------------------------------------------------

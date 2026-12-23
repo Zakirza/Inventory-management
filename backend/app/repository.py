@@ -171,6 +171,7 @@ class InventoryRepository(Protocol):
 
     def list_users(self) -> list[User]: ...
     def add_user(self, user: User) -> User: ...
+    def update_user(self, user: User) -> User: ...
 
     def list_exports(self) -> list[ExportRecord]: ...
     def append_exports(self, exports: list[ExportRecord]) -> None: ...
@@ -644,6 +645,17 @@ class GoogleSheetsRepository:
         self._append_rows(USERS_TAB, [_user_to_row(user)])
         return user
 
+    def update_user(self, user: User) -> User:
+        existing = self._read_rows(USERS_TAB, use_cache=False)
+        target_key = next(
+            (_cell(r, 0) for r in existing if _cell(r, 0).lower() == user.email.lower()),
+            None,
+        )
+        if target_key is None:
+            raise RecordNotFoundError(f"User {user.email!r} not found")
+        self._update_row_by_key(USERS_TAB, target_key, _user_to_row(user))
+        return user
+
     # -- Exports ------------------------------------------------------------
 
     def list_exports(self) -> list[ExportRecord]:
@@ -1073,6 +1085,17 @@ class ExcelRepository:
         if any(_cell(r, 0).lower() == user.email.lower() for r in existing):
             raise DuplicateRecordError(f"User {user.email!r} already exists")
         self._append_rows(USERS_TAB, [_user_to_row(user)])
+        return user
+
+    def update_user(self, user: User) -> User:
+        existing = self._read_rows(USERS_TAB, use_cache=False)
+        target_key = next(
+            (_cell(r, 0) for r in existing if _cell(r, 0).lower() == user.email.lower()),
+            None,
+        )
+        if target_key is None:
+            raise RecordNotFoundError(f"User {user.email!r} not found")
+        self._update_row_by_key(USERS_TAB, target_key, _user_to_row(user))
         return user
 
     # -- Exports ------------------------------------------------------------

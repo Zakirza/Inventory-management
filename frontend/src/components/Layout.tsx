@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
@@ -19,7 +18,7 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
-import LogoutIcon from '@mui/icons-material/Logout';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import MenuIcon from '@mui/icons-material/Menu';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import PublicIcon from '@mui/icons-material/Public';
@@ -48,7 +47,6 @@ interface LayoutProps {
   onNavigate: (page: PageId) => void;
   health: HealthResponse | null;
   user: AuthUser;
-  onLogout: () => void;
   children: ReactNode;
 }
 
@@ -57,7 +55,6 @@ export function Layout({
   onNavigate,
   health,
   user,
-  onLogout,
   children,
 }: LayoutProps) {
   const theme = useTheme();
@@ -65,7 +62,9 @@ export function Layout({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const activeTitle =
-    NAV_ITEMS.find((item) => item.id === currentPage)?.label ?? 'Dashboard';
+    currentPage === 'users'
+      ? 'Profile & Users'
+      : (NAV_ITEMS.find((item) => item.id === currentPage)?.label ?? 'Dashboard');
 
   const handleSelect = (page: PageId) => {
     onNavigate(page);
@@ -112,32 +111,44 @@ export function Layout({
         ))}
       </List>
       <Divider />
-      <Box sx={{ p: 2 }}>
-        <Typography variant="caption" color="text.secondary" display="block">
+      <Box sx={{ p: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ px: 1, mb: 0.75 }}>
           IST Date: {health?.today_ist ?? '—'}
         </Typography>
-        <Typography variant="body2" fontWeight={600} noWrap sx={{ mt: 0.5 }}>
-          {user.name}
-        </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
-          <Chip
-            size="small"
-            variant="outlined"
-            color={user.role === 'admin' ? 'primary' : user.role === 'staff' ? 'info' : 'default'}
-            label={user.role}
-          />
-          {user.auth_enabled && (
-            <Button
-              size="small"
-              color="inherit"
-              startIcon={<LogoutIcon fontSize="small" />}
-              onClick={onLogout}
-              sx={{ ml: 'auto', minWidth: 0, px: 1 }}
+        <ListItemButton
+          selected={currentPage === 'users'}
+          onClick={() => handleSelect('users')}
+          sx={{
+            borderRadius: 2,
+            px: 1.25,
+            py: 1,
+            '&.Mui-selected': {
+              bgcolor: 'primary.main',
+              color: 'primary.contrastText',
+              '& .MuiListItemIcon-root': { color: 'primary.contrastText' },
+              '&:hover': { bgcolor: 'primary.dark' },
+            },
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: 36 }}>
+            <ManageAccountsIcon fontSize="small" />
+          </ListItemIcon>
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography variant="body2" fontWeight={600} noWrap lineHeight={1.2}>
+              {user.name}
+            </Typography>
+            <Typography
+              variant="caption"
+              noWrap
+              sx={{
+                color: currentPage === 'users' ? 'inherit' : 'text.secondary',
+                opacity: currentPage === 'users' ? 0.9 : 1,
+              }}
             >
-              Logout
-            </Button>
-          )}
-        </Box>
+              Profile &amp; Users · {user.role}
+            </Typography>
+          </Box>
+        </ListItemButton>
       </Box>
     </Box>
   );
