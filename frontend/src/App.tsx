@@ -8,6 +8,7 @@ import { Layout } from './components/Layout';
 import type { AuthUser, HealthResponse, PageId } from './types/inventory';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { PurchasePage } from './pages/PurchasePage';
@@ -99,6 +100,8 @@ export function App() {
     switch (page) {
       case 'dashboard':
         return <DashboardPage onNavigate={setPage} />;
+      case 'analytics':
+        return <AnalyticsPage />;
       case 'products':
         return <ProductsPage />;
       case 'suppliers':
@@ -137,7 +140,6 @@ export function App() {
         </Box>
       ) : user === null ? (
         <LoginPage
-          health={health}
           onSuccess={(loggedInUser) => {
             setUser(loggedInUser);
             setPage('dashboard');

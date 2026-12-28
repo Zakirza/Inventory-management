@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -16,6 +15,7 @@ import { useTheme } from '@mui/material/styles';
 import AgricultureIcon from '@mui/icons-material/Agriculture';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import DashboardIcon from '@mui/icons-material/Dashboard';
+import InsightsIcon from '@mui/icons-material/Insights';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
@@ -32,6 +32,7 @@ const DRAWER_WIDTH = 240;
 
 const NAV_ITEMS: Array<{ id: PageId; label: string; icon: ReactNode }> = [
   { id: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
+  { id: 'analytics', label: 'Analytics', icon: <InsightsIcon /> },
   { id: 'products', label: 'Products', icon: <Inventory2Icon /> },
   { id: 'suppliers', label: 'Suppliers', icon: <LocalShippingIcon /> },
   { id: 'purchases', label: 'Purchase Entry', icon: <ShoppingCartIcon /> },
@@ -180,22 +181,6 @@ export function Layout({
           <Typography variant="h6" fontWeight={600} sx={{ flexGrow: 1 }}>
             {activeTitle}
           </Typography>
-          {health && (
-            <Chip
-              size="small"
-              color={health.sheets_connected ? 'success' : 'error'}
-              variant="outlined"
-              label={
-                health.storage_backend === 'excel'
-                  ? health.sheets_connected
-                    ? 'Excel Ready'
-                    : 'Excel Error'
-                  : health.sheets_connected
-                    ? 'Sheets Connected'
-                    : 'Sheets Offline'
-              }
-            />
-          )}
         </Toolbar>
       </AppBar>
 

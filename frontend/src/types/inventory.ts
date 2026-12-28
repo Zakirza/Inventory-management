@@ -12,6 +12,7 @@ export type ReportType =
 
 export type PageId =
   | 'dashboard'
+  | 'analytics'
   | 'products'
   | 'suppliers'
   | 'purchases'

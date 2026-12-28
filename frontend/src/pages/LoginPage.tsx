@@ -3,7 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   IconButton,
   InputAdornment,
   Paper,
@@ -15,14 +14,13 @@ import AgricultureIcon from '@mui/icons-material/Agriculture';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { api } from '../api/client';
-import type { AuthUser, HealthResponse } from '../types/inventory';
+import type { AuthUser } from '../types/inventory';
 
 interface LoginPageProps {
-  health: HealthResponse | null;
   onSuccess: (user: AuthUser) => void;
 }
 
-export function LoginPage({ health, onSuccess }: LoginPageProps) {
+export function LoginPage({ onSuccess }: LoginPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -74,22 +72,6 @@ export function LoginPage({ health, onSuccess }: LoginPageProps) {
                 Dealer Inventory Management
               </Typography>
             </Box>
-            {health && (
-              <Chip
-                size="small"
-                color={health.sheets_connected ? 'success' : 'error'}
-                variant="outlined"
-                label={
-                  health.storage_backend === 'excel'
-                    ? health.sheets_connected
-                      ? 'Excel Ready'
-                      : 'Excel Error'
-                    : health.sheets_connected
-                      ? 'Sheets OK'
-                      : 'Offline'
-                }
-              />
-            )}
           </Stack>
 
           <Typography variant="body2" color="text.secondary">
