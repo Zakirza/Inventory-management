@@ -142,6 +142,27 @@ function shortLabel(text: string, max = 20): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split('-');
+  const monthIdx = Number(m) - 1;
+  const names = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  if (!Number.isFinite(monthIdx) || monthIdx < 0 || monthIdx > 11) return ym;
+  return `${names[monthIdx]} ${y}`;
+}
+
 export function AnalyticsPage() {
   const [stockItems, setStockItems] = useState<ProductStockSummary[]>([]);
   const [batches, setBatches] = useState<BatchStockView[]>([]);
@@ -150,6 +171,9 @@ export function AnalyticsPage() {
   const [exportsData, setExportsData] = useState<Array<Record<string, string>>>([]);
 
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [periodMode, setPeriodMode] = useState<'all' | 'yearly' | 'monthly'>('all');
+  const [selectedYear, setSelectedYear] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [topMetric, setTopMetric] = useState<'value' | 'qty'>('value');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -196,15 +220,61 @@ export function AnalyticsPage() {
     [filteredStock],
   );
 
+  // Derive available years and months from movements + exports timestamps.
+  const { availableYears, availableMonths } = useMemo(() => {
+    const years = new Set<string>();
+    const months = new Set<string>();
+    for (const r of [...movements, ...exportsData]) {
+      const ts = r.timestamp || '';
+      if (ts.length >= 4) years.add(ts.slice(0, 4));
+      if (ts.length >= 7) months.add(ts.slice(0, 7));
+    }
+    return {
+      availableYears: Array.from(years).sort((a, b) => b.localeCompare(a)),
+      availableMonths: Array.from(months).sort((a, b) => b.localeCompare(a)),
+    };
+  }, [movements, exportsData]);
+
+  // Keep selectedYear / selectedMonth defaulted to the latest available period.
+  useEffect(() => {
+    if (!selectedYear && availableYears.length > 0) {
+      setSelectedYear(availableYears[0]);
+    }
+  }, [availableYears, selectedYear]);
+
+  useEffect(() => {
+    if (!selectedMonth && availableMonths.length > 0) {
+      setSelectedMonth(availableMonths[0]);
+    }
+  }, [availableMonths, selectedMonth]);
+
+  const activePeriodLabel =
+    periodMode === 'monthly' && selectedMonth
+      ? formatMonthLabel(selectedMonth)
+      : periodMode === 'yearly' && selectedYear
+        ? selectedYear
+        : 'All time';
+
+  const matchesPeriod = (timestamp: string | undefined): boolean => {
+    const ts = timestamp || '';
+    if (periodMode === 'yearly' && selectedYear) return ts.startsWith(selectedYear);
+    if (periodMode === 'monthly' && selectedMonth) return ts.startsWith(selectedMonth);
+    return true;
+  };
+
   const filteredMovements = useMemo(() => {
-    if (!categoryFilter) return movements;
-    return movements.filter((m) => allowedSkus.has(m.sku));
-  }, [movements, categoryFilter, allowedSkus]);
+    return movements.filter(
+      (m) => (!categoryFilter || allowedSkus.has(m.sku)) && matchesPeriod(m.timestamp),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movements, categoryFilter, allowedSkus, periodMode, selectedYear, selectedMonth]);
 
   const filteredExports = useMemo(() => {
-    if (!categoryFilter) return exportsData;
-    return exportsData.filter((e) => allowedSkus.has(e.sku));
-  }, [exportsData, categoryFilter, allowedSkus]);
+    return exportsData.filter(
+      (e) => (!categoryFilter || allowedSkus.has(e.sku)) && matchesPeriod(e.timestamp),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportsData, categoryFilter, allowedSkus, periodMode, selectedYear, selectedMonth]);
 
   // KPI calculations
   const kpis = useMemo(() => {
@@ -239,14 +309,15 @@ export function AnalyticsPage() {
     };
   }, [filteredBatches, filteredStock, filteredMovements, filteredExports]);
 
-  // Chart 1: Monthly purchases vs sales trend (units)
-  const monthlyTrend = useMemo(() => {
-    const map = new Map<string, { month: string; purchases: number; sales: number; adjustments: number }>();
+  // Chart 1: Purchases vs sales trend (monthly for All/Yearly, daily for Monthly)
+  const movementTrend = useMemo(() => {
+    const sliceLen = periodMode === 'monthly' ? 10 : 7;
+    const map = new Map<string, { label: string; purchases: number; sales: number; adjustments: number }>();
     for (const m of filteredMovements) {
-      const monthKey = (m.timestamp || '').slice(0, 7);
-      if (!monthKey) continue;
-      const entry = map.get(monthKey) ?? {
-        month: monthKey,
+      const key = (m.timestamp || '').slice(0, sliceLen);
+      if (!key) continue;
+      const entry = map.get(key) ?? {
+        label: key,
         purchases: 0,
         sales: 0,
         adjustments: 0,
@@ -255,10 +326,15 @@ export function AnalyticsPage() {
       if (m.type === 'purchase') entry.purchases += qty;
       else if (m.type === 'sale') entry.sales += qty;
       else entry.adjustments += Number(m.qty) || 0;
-      map.set(monthKey, entry);
+      map.set(key, entry);
     }
-    return Array.from(map.values()).sort((a, b) => a.month.localeCompare(b.month));
-  }, [filteredMovements]);
+    return Array.from(map.values())
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((item) => ({
+        ...item,
+        displayLabel: periodMode === 'monthly' ? item.label.slice(8, 10) : formatMonthLabel(item.label),
+      }));
+  }, [filteredMovements, periodMode]);
 
   // Chart 2: Inventory value by category (donut)
   const categoryData = useMemo(() => {
@@ -369,22 +445,69 @@ export function AnalyticsPage() {
   return (
     <Stack spacing={2.5}>
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
+        direction={{ xs: 'column', md: 'row' }}
         justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
+        alignItems={{ md: 'center' }}
         spacing={1.5}
       >
         <Typography variant="body2" color="text.secondary">
           Visual overview of stock health, movement trends, suppliers, and global exports.
         </Typography>
-        <Stack direction="row" spacing={1.5} alignItems="center">
+        <Stack direction="row" spacing={1.25} alignItems="center" useFlexGap flexWrap="wrap">
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={periodMode}
+            onChange={(_, next: 'all' | 'yearly' | 'monthly' | null) => {
+              if (next) setPeriodMode(next);
+            }}
+          >
+            <ToggleButton value="all">All Time</ToggleButton>
+            <ToggleButton value="yearly">Yearly</ToggleButton>
+            <ToggleButton value="monthly">Monthly</ToggleButton>
+          </ToggleButtonGroup>
+
+          {periodMode === 'yearly' && (
+            <TextField
+              size="small"
+              select
+              label="Year"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              sx={{ minWidth: 105 }}
+            >
+              {availableYears.map((yr) => (
+                <MenuItem key={yr} value={yr}>
+                  {yr}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+
+          {periodMode === 'monthly' && (
+            <TextField
+              size="small"
+              select
+              label="Month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              sx={{ minWidth: 135 }}
+            >
+              {availableMonths.map((ym) => (
+                <MenuItem key={ym} value={ym}>
+                  {formatMonthLabel(ym)}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+
           <TextField
             size="small"
             select
             label="Category"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            sx={{ minWidth: 160 }}
+            sx={{ minWidth: 145 }}
           >
             <MenuItem value="">All categories</MenuItem>
             <MenuItem value="seed">Seed</MenuItem>
@@ -402,6 +525,12 @@ export function AnalyticsPage() {
           </Button>
         </Stack>
       </Stack>
+
+      {periodMode !== 'all' && (
+        <Typography variant="caption" color="text.secondary">
+          Showing movements &amp; exports for <strong>{activePeriodLabel}</strong>. Inventory value, category, expiry, top products, and supplier charts reflect current live stock on hand.
+        </Typography>
+      )}
 
       {err && <Alert severity="error">{err}</Alert>}
 
@@ -425,7 +554,7 @@ export function AnalyticsPage() {
         </Grid2>
         <Grid2 size={{ xs: 12, sm: 6, lg: 3 }}>
           <MetricCard
-            label="Stock Movements"
+            label={`Stock Movements (${activePeriodLabel})`}
             value={String(kpis.movementCount)}
             subtext={`${kpis.purchaseCount} purchases · ${kpis.saleCount} sales`}
             accent="#1565c0"
@@ -433,7 +562,7 @@ export function AnalyticsPage() {
         </Grid2>
         <Grid2 size={{ xs: 12, sm: 6, lg: 3 }}>
           <MetricCard
-            label="Total Export Value (USD)"
+            label={`Export Value (${activePeriodLabel})`}
             value={fmtUsd(kpis.totalExportUsd)}
             subtext={`${kpis.exportCountries} destination country(s)`}
             accent="#6a1b9a"
@@ -441,20 +570,33 @@ export function AnalyticsPage() {
         </Grid2>
       </Grid2>
 
-      {/* Row 1: Monthly Movement Trend + Value by Category */}
+      {/* Row 1: Movement Trend + Value by Category */}
       <Grid2 container spacing={2}>
         <Grid2 size={{ xs: 12, lg: 8 }}>
           <ChartCard
-            title="Monthly Purchases vs Sales (Units)"
-            subtitle="Inflows compared to outflows over time"
-            empty={monthlyTrend.length === 0}
+            title={
+              periodMode === 'monthly'
+                ? `Daily Purchases vs Sales — ${activePeriodLabel}`
+                : `Monthly Purchases vs Sales — ${activePeriodLabel}`
+            }
+            subtitle={
+              periodMode === 'monthly'
+                ? 'Day-by-day inflows compared to outflows (units)'
+                : 'Inflows compared to outflows by month (units)'
+            }
+            empty={movementTrend.length === 0}
           >
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyTrend} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <BarChart data={movementTrend} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e4e8e4" />
-                <XAxis dataKey="month" fontSize={12} />
+                <XAxis dataKey="displayLabel" fontSize={12} />
                 <YAxis fontSize={12} />
                 <Tooltip
+                  labelFormatter={(val) =>
+                    periodMode === 'monthly' && selectedMonth
+                      ? `${selectedMonth}-${val}`
+                      : String(val)
+                  }
                   formatter={(value: unknown) => fmtQty(Number(value))}
                 />
                 <Legend />
@@ -598,8 +740,8 @@ export function AnalyticsPage() {
 
         <Grid2 size={{ xs: 12, lg: 5 }}>
           <ChartCard
-            title="Exports by Country (USD)"
-            subtitle="Outbound shipment value per destination"
+            title={`Exports by Country (${activePeriodLabel})`}
+            subtitle="Outbound shipment value per destination (USD)"
             empty={exportsByCountry.length === 0}
           >
             <ResponsiveContainer width="100%" height="100%">
