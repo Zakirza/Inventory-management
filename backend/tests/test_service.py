@@ -48,12 +48,12 @@ def make_service() -> tuple[FakeRepository, InventoryService]:
     svc.create_product(
         Product(
             sku="SEED-001",
-            name="Hybrid Cotton Seed",
-            category="seed",
-            unit="packet",
-            pack_size="450g",
-            hsn_code="1207",
-            gst_rate=Decimal("0"),
+            name="Organic Turmeric Powder",
+            category="spices",
+            unit="bag",
+            pack_size="25kg",
+            hsn_code="0910",
+            gst_rate=Decimal("5"),
             selling_price=Decimal("850"),
             reorder_level=Decimal("10"),
         )
@@ -61,11 +61,11 @@ def make_service() -> tuple[FakeRepository, InventoryService]:
     svc.create_product(
         Product(
             sku="FERT-001",
-            name="Neem Coated Urea",
-            category="fertiliser",
-            unit="bag",
-            pack_size="45kg",
-            hsn_code="3102",
+            name="Organic Moringa Leaf Powder",
+            category="herbs",
+            unit="drum",
+            pack_size="20kg",
+            hsn_code="1211",
             gst_rate=Decimal("5"),
             selling_price=Decimal("266.50"),
             reorder_level=Decimal("20"),
@@ -443,7 +443,7 @@ def test_dashboard_and_csv_export() -> None:
     assert len(sup_rows) == 1
     assert sup_rows[0]["supplier_id"] == "SUP-1"
     assert sup_rows[0]["product_count"] == "1"
-    assert sup_rows[0]["products_supplied"] == "Hybrid Cotton Seed"
+    assert sup_rows[0]["products_supplied"] == "Organic Turmeric Powder"
     assert sup_rows[0]["active_batches"] == "2"
     assert sup_rows[0]["total_qty_in_stock"] == "9"
     assert sup_rows[0]["stock_value_at_cost"] == "6300"
@@ -451,7 +451,7 @@ def test_dashboard_and_csv_export() -> None:
     sup_file, sup_csv = svc.export_report_csv("suppliers")
     assert sup_file == "suppliers_2026-06-15.csv"
     assert "products_supplied" in sup_csv
-    assert "Hybrid Cotton Seed" in sup_csv
+    assert "Organic Turmeric Powder" in sup_csv
 
 
 def test_invalid_request_id_rejected() -> None:

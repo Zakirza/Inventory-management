@@ -21,94 +21,83 @@ import CloseIcon from '@mui/icons-material/Close';
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep';
 import SendIcon from '@mui/icons-material/Send';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
+import { api, fmtCurrency, fmtQty, fmtUsd } from '../api/client';
 import type { PageId } from '../types/inventory';
 
-interface FaqItem {
-  id: string;
+type BusinessQueryId =
+  | 'inventory_value'
+  | 'reorder'
+  | 'expiry_risk'
+  | 'top_sellers'
+  | 'exports'
+  | 'suppliers'
+  | 'category_split'
+  | 'buy_vs_sell';
+
+interface BusinessQuestion {
+  id: BusinessQueryId;
   question: string;
-  answer: string;
   keywords: string[];
-  actionLabel?: string;
-  targetPage?: PageId;
+  actionLabel: string;
+  targetPage: PageId;
 }
 
-const FAQ_ITEMS: FaqItem[] = [
+const BUSINESS_QUESTIONS: BusinessQuestion[] = [
   {
-    id: 'fefo',
-    question: 'What is FEFO sales allocation?',
-    answer:
-      'FEFO stands for First-Expiry, First-Out. When you record a sale, AgriStock automatically picks batches with the earliest expiry date first, skips expired batches, splits across multiple batches if needed, and uses batches with no expiry date last.',
-    keywords: ['fefo', 'expiry', 'sale', 'split', 'allocate', 'order'],
-    actionLabel: 'Open Sales Entry',
-    targetPage: 'sales',
+    id: 'inventory_value',
+    question: 'What is our total inventory value & margin?',
+    keywords: ['value', 'worth', 'capital', 'margin', 'profit', 'inventory value', 'stock value'],
+    actionLabel: 'Open Analytics',
+    targetPage: 'analytics',
   },
   {
-    id: 'alerts',
-    question: 'How do I check low stock & expiring items?',
-    answer:
-      'Open the Dashboard to see three live alerts calculated in IST (Asia/Kolkata): Low Stock SKUs (where sellable qty is at or below reorder level), Expired Batches, and Batches Expiring Within 90 Days.',
-    keywords: ['low stock', 'expiring', 'alert', '90', 'dashboard', 'reorder'],
+    id: 'reorder',
+    question: 'Which products need urgent reordering?',
+    keywords: ['reorder', 'low stock', 'shortage', 'buy', 'restock', 'out of stock', 'urgent'],
     actionLabel: 'Go to Dashboard',
     targetPage: 'dashboard',
   },
   {
-    id: 'purchase',
-    question: 'How do I record a purchase entry?',
-    answer:
-      'Go to Purchase Entry, choose a supplier, and add one or more product lines with batch number, qty, cost price, and optional mfg/expiry dates. Each entry carries a unique Request ID so retries never create duplicate batches.',
-    keywords: ['purchase', 'buy', 'supplier', 'receive', 'stock in', 'batch'],
-    actionLabel: 'Open Purchase Entry',
-    targetPage: 'purchases',
-  },
-  {
-    id: 'expired',
-    question: "Why can't I sell an expired batch?",
-    answer:
-      'To protect farmers and follow agri-input regulations, batches whose expiry date is before today (IST) are blocked from sales and excluded from sellable stock. You can review or write them off from Adjustments.',
-    keywords: ['expired', 'block', 'cannot sell', 'old batch', 'write off'],
+    id: 'expiry_risk',
+    question: 'How much value is at risk from expiry?',
+    keywords: ['expir', 'risk', 'loss', 'waste', 'old batch', '90 day', 'shelf life'],
     actionLabel: 'View Stock by Batch',
     targetPage: 'stock',
   },
   {
-    id: 'adjustments',
-    question: 'How do stock adjustments work?',
-    answer:
-      'On the Adjustments screen, select a batch, enter a signed quantity (negative to deduct, positive to add), and provide a reason. A confirmation dialog shows the reason before posting. Adjustments never allow stock to go below zero.',
-    keywords: ['adjust', 'damage', 'loss', 'correction', 'reason', 'negative'],
-    actionLabel: 'Open Adjustments',
-    targetPage: 'adjustments',
+    id: 'top_sellers',
+    question: 'Which products are our top sellers?',
+    keywords: ['top seller', 'best', 'popular', 'demand', 'selling', 'fast moving', 'revenue'],
+    actionLabel: 'Open Analytics',
+    targetPage: 'analytics',
   },
   {
     id: 'exports',
-    question: 'How do Export Products shipments work?',
-    answer:
-      'Open Export Products to see every exported batch with its shipment number, destination country, customer name, and USD amount. Click "New Export Shipment" whenever you need to dispatch a new order—batches are allocated automatically via FEFO.',
-    keywords: ['export', 'shipment', 'country', 'usd', 'customer', 'international', 'dispatch'],
+    question: 'How are our export shipments performing?',
+    keywords: ['export', 'shipment', 'usd', 'country', 'international', 'buyer', 'customer'],
     actionLabel: 'Open Export Products',
     targetPage: 'exports',
   },
   {
-    id: 'reports',
-    question: 'How do I export CSV reports?',
-    answer:
-      'Open Reports & CSV, choose one of the five tabs (Stock Summary, Batch Stock, Movements Ledger, Low Stock, or Expiry Report), apply any filters, and click Export CSV to download a spreadsheet-ready file.',
-    keywords: ['csv', 'report', 'export', 'download', 'ledger', 'movements'],
+    id: 'suppliers',
+    question: 'Who are our biggest suppliers?',
+    keywords: ['supplier', 'vendor', 'distributor', 'partner', 'biggest'],
+    actionLabel: 'Open Suppliers',
+    targetPage: 'suppliers',
+  },
+  {
+    id: 'category_split',
+    question: 'What is our stock split by category?',
+    keywords: ['category', 'split', 'spices', 'herbs', 'pulses', 'grains', 'oils', 'mix'],
+    actionLabel: 'Open Analytics',
+    targetPage: 'analytics',
+  },
+  {
+    id: 'buy_vs_sell',
+    question: 'How much did we buy vs sell overall?',
+    keywords: ['buy', 'sell', 'purchase', 'sale', 'turnover', 'total sales', 'spend'],
     actionLabel: 'Open Reports & CSV',
     targetPage: 'reports',
-  },
-  {
-    id: 'roles',
-    question: 'What can Admin, Staff & Viewer do?',
-    answer:
-      'Admin has full access including adding/editing Products and Suppliers. Staff can view data and record Purchases, Sales, and Adjustments. Viewer is read-only (Dashboard, Stock, Sales Preview, and Reports). Every movement logs your real email.',
-    keywords: ['role', 'admin', 'staff', 'viewer', 'permission', 'login', 'user'],
-  },
-  {
-    id: 'excel-lock',
-    question: 'What if Excel says the file is locked?',
-    answer:
-      'Windows locks inventory.xlsx while it is open in Microsoft Excel. You can open it anytime to inspect formulas and rows—just close Excel before saving new purchases, sales, or adjustments in AgriStock.',
-    keywords: ['excel', 'lock', 'permission', 'xlsx', 'busy', 'save'],
   },
 ];
 
@@ -133,20 +122,21 @@ function initialMessages(): ChatMessage[] {
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Hello! 👋 How can I help you manage your inventory today? You can tap a quick question below or ask me about stock, sales, exports, reports, or Excel.',
+      text: 'Hello! 👋 Ask me about your business performance — stock value, urgent reorders, expiry risk, top sellers, export revenue, or biggest suppliers.',
       time: nowTime(),
     },
   ];
 }
 
-function matchFaq(input: string): FaqItem | null {
+function matchQuestion(input: string): BusinessQuestion | null {
   const text = input.trim().toLowerCase();
   if (!text) return null;
-  const exact = FAQ_ITEMS.find((item) => item.question.toLowerCase() === text);
+  const exact = BUSINESS_QUESTIONS.find((q) => q.question.toLowerCase() === text);
   if (exact) return exact;
-  let best: FaqItem | null = null;
+
+  let best: BusinessQuestion | null = null;
   let bestScore = 0;
-  for (const item of FAQ_ITEMS) {
+  for (const item of BUSINESS_QUESTIONS) {
     let score = 0;
     for (const kw of item.keywords) {
       if (text.includes(kw)) score += kw.length;
@@ -159,25 +149,219 @@ function matchFaq(input: string): FaqItem | null {
   return bestScore > 0 ? best : null;
 }
 
+async function computeBusinessAnswer(id: BusinessQueryId): Promise<string> {
+  if (id === 'inventory_value') {
+    const batches = await api.batchStock({ include_zero: false });
+    const costValue = batches.reduce(
+      (sum, b) => sum + Number(b.current_qty) * Number(b.cost_price),
+      0,
+    );
+    const retailValue = batches.reduce(
+      (sum, b) => sum + Number(b.current_qty) * Number(b.selling_price),
+      0,
+    );
+    const margin = retailValue - costValue;
+    const marginPct = retailValue > 0 ? (margin / retailValue) * 100 : 0;
+    const sellableCost = batches
+      .filter((b) => b.expiry_status !== 'expired')
+      .reduce((sum, b) => sum + Number(b.current_qty) * Number(b.cost_price), 0);
+
+    return (
+      `Current inventory on hand across ${batches.length} active batches:\n` +
+      `• Cost Value: ${fmtCurrency(costValue)} (Sellable: ${fmtCurrency(sellableCost)})\n` +
+      `• Potential Sales Value: ${fmtCurrency(retailValue)}\n` +
+      `• Estimated Gross Margin: ${fmtCurrency(margin)} (${marginPct.toFixed(1)}%)`
+    );
+  }
+
+  if (id === 'reorder') {
+    const dash = await api.dashboard();
+    if (dash.low_stock_items.length === 0) {
+      return 'Great news — every product is currently above its reorder level.';
+    }
+    const lines = dash.low_stock_items
+      .slice(0, 5)
+      .map(
+        (p) =>
+          `• ${p.name}: ${fmtQty(p.sellable_qty)} ${p.unit} left (reorder at ${fmtQty(p.reorder_level)})`,
+      )
+      .join('\n');
+    const extra =
+      dash.low_stock_items.length > 5
+        ? `\n…and ${dash.low_stock_items.length - 5} more SKU(s).`
+        : '';
+    return `${dash.low_stock_count} product(s) are at or below reorder level:\n${lines}${extra}`;
+  }
+
+  if (id === 'expiry_risk') {
+    const batches = await api.batchStock({ include_zero: false });
+    const expired = batches.filter((b) => b.expiry_status === 'expired');
+    const soon = batches.filter((b) => b.expiry_status === 'expiring_soon');
+    const expiredVal = expired.reduce(
+      (sum, b) => sum + Number(b.current_qty) * Number(b.cost_price),
+      0,
+    );
+    const soonVal = soon.reduce(
+      (sum, b) => sum + Number(b.current_qty) * Number(b.cost_price),
+      0,
+    );
+    const earliest = soon.sort((a, b) =>
+      (a.expiry_date ?? '9999').localeCompare(b.expiry_date ?? '9999'),
+    )[0];
+    const earliestLine = earliest
+      ? `\n• Next to prioritize (FEFO): ${earliest.product_name} (${earliest.batch_no}, exp ${earliest.expiry_date})`
+      : '';
+
+    return (
+      `Current expiry exposure (at cost):\n` +
+      `• Expired: ${expired.length} batch(es) worth ${fmtCurrency(expiredVal)}\n` +
+      `• Expiring ≤90 days: ${soon.length} batch(es) worth ${fmtCurrency(soonVal)}` +
+      earliestLine
+    );
+  }
+
+  if (id === 'top_sellers') {
+    const movements = await api.getReport('movements', { type: 'sale' });
+    if (movements.length === 0) {
+      return 'No sales movements have been recorded yet.';
+    }
+    const map = new Map<string, { name: string; qty: number; revenue: number }>();
+    for (const m of movements) {
+      const key = m.sku || m.product_name;
+      const entry = map.get(key) ?? {
+        name: m.product_name || m.sku,
+        qty: 0,
+        revenue: 0,
+      };
+      const qty = Math.abs(Number(m.qty) || 0);
+      entry.qty += qty;
+      entry.revenue += qty * (Number(m.unit_price) || 0);
+      map.set(key, entry);
+    }
+    const top = Array.from(map.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 4);
+    const lines = top
+      .map(
+        (t, i) =>
+          `${i + 1}. ${t.name} — ${fmtCurrency(t.revenue)} (${fmtQty(t.qty)} units)`,
+      )
+      .join('\n');
+    return `Top selling products by sales revenue (includes exports):\n${lines}`;
+  }
+
+  if (id === 'exports') {
+    const rows = await api.listExports();
+    if (rows.length === 0) {
+      return 'No export shipments have been recorded yet.';
+    }
+    const shipments = new Set<string>();
+    const countryMap = new Map<string, number>();
+    let totalUsd = 0;
+    let totalInr = 0;
+    for (const r of rows) {
+      shipments.add(r.shipment);
+      const usd = Number(r.amount_usd) || 0;
+      const fx = Number(r.fx_rate_inr_per_usd) || 84;
+      totalUsd += usd;
+      totalInr += usd * fx;
+      const c = r.ship_to_country || 'Unknown';
+      countryMap.set(c, (countryMap.get(c) ?? 0) + usd);
+    }
+    const topCountries = Array.from(countryMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([c, v]) => `${c} (${fmtUsd(v)})`)
+      .join(', ');
+
+    return (
+      `Export performance summary:\n` +
+      `• Shipments: ${shipments.size} (${rows.length} batches dispatched)\n` +
+      `• Total Export Revenue: ${fmtUsd(totalUsd)} (≈ ${fmtCurrency(totalInr)})\n` +
+      `• Top Markets: ${topCountries}`
+    );
+  }
+
+  if (id === 'suppliers') {
+    const rows = await api.getReport('suppliers');
+    if (rows.length === 0) {
+      return 'No suppliers are currently listed.';
+    }
+    const top = rows
+      .map((s) => ({
+        name: s.name,
+        val: Number(s.stock_value_at_cost) || 0,
+        products: Number(s.product_count) || 0,
+      }))
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 4);
+    const lines = top
+      .map(
+        (s, i) =>
+          `${i + 1}. ${s.name} — ${fmtCurrency(s.val)} (${s.products} product(s))`,
+      )
+      .join('\n');
+    return `Top suppliers by current stock value on hand:\n${lines}`;
+  }
+
+  if (id === 'category_split') {
+    const batches = await api.batchStock({ include_zero: false });
+    const map = new Map<string, number>();
+    let grand = 0;
+    for (const b of batches) {
+      const val = Number(b.current_qty) * Number(b.cost_price);
+      map.set(b.category, (map.get(b.category) ?? 0) + val);
+      grand += val;
+    }
+    const lines = Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, val]) => {
+        const pct = grand > 0 ? ((val / grand) * 100).toFixed(1) : '0.0';
+        const label = cat.charAt(0).toUpperCase() + cat.slice(1);
+        return `• ${label}: ${fmtCurrency(val)} (${pct}%)`;
+      })
+      .join('\n');
+    return `Stock value distribution across categories (at cost):\n${lines}`;
+  }
+
+  // buy_vs_sell
+  const movements = await api.getReport('movements');
+  let buyQty = 0;
+  let buyValue = 0;
+  let sellQty = 0;
+  let sellValue = 0;
+  for (const m of movements) {
+    const qty = Math.abs(Number(m.qty) || 0);
+    const val = qty * (Number(m.unit_price) || 0);
+    if (m.type === 'purchase') {
+      buyQty += qty;
+      buyValue += val;
+    } else if (m.type === 'sale') {
+      sellQty += qty;
+      sellValue += val;
+    }
+  }
+  const sellThrough = buyQty > 0 ? (sellQty / buyQty) * 100 : 0;
+  return (
+    `Overall purchase vs sales activity:\n` +
+    `• Purchased: ${fmtCurrency(buyValue)} (${fmtQty(buyQty)} units)\n` +
+    `• Sold & Exported: ${fmtCurrency(sellValue)} (${fmtQty(sellQty)} units)\n` +
+    `• Unit Sell-Through Rate: ${sellThrough.toFixed(1)}%`
+  );
+}
+
 export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, typing, open]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const sendQuestion = (questionText: string, preset?: FaqItem) => {
+  const sendQuestion = async (questionText: string, preset?: BusinessQuestion) => {
     const cleaned = questionText.trim();
     if (!cleaned || typing) return;
 
@@ -191,39 +375,56 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
     setInput('');
     setTyping(true);
 
-    const matched = preset ?? matchFaq(cleaned);
-    timerRef.current = window.setTimeout(() => {
-      const botMsg: ChatMessage = matched
-        ? {
+    const matched = preset ?? matchQuestion(cleaned);
+    try {
+      if (matched) {
+        const answer = await computeBusinessAnswer(matched.id);
+        setMessages((prev) => [
+          ...prev,
+          {
             id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             sender: 'bot',
-            text: matched.answer,
+            text: answer,
             time: nowTime(),
             actionLabel: matched.actionLabel,
             targetPage: matched.targetPage,
-          }
-        : {
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
             id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             sender: 'bot',
-            text: "I can help with FEFO sales, purchases, export shipments, low-stock alerts, adjustments, CSV reports, user roles, or Excel file locks. Try picking one of the quick questions below!",
+            text: 'I can answer live business questions about inventory value, margins, urgent reorders, expiry risk, top sellers, export revenue, category split, and top suppliers. Tap a question below to check instantly!',
             time: nowTime(),
-          };
-      setMessages((prev) => [...prev, botMsg]);
+          },
+        ]);
+      }
+    } catch (e) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: 'bot',
+          text:
+            e instanceof Error
+              ? `Sorry, I couldn't pull live business data right now (${e.message}).`
+              : "Sorry, I couldn't pull live business data right now.",
+          time: nowTime(),
+        },
+      ]);
+    } finally {
       setTyping(false);
-      timerRef.current = null;
-    }, 280);
+    }
   };
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
-    sendQuestion(input);
+    void sendQuestion(input);
   };
 
   const handleClear = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
     setTyping(false);
     setMessages(initialMessages());
   };
@@ -231,10 +432,10 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
   return (
     <>
       {!open && (
-        <Tooltip title="Quick Help Assistant" placement="left">
+        <Tooltip title="Business Assistant" placement="left">
           <Fab
             color="primary"
-            aria-label="Open help chatbot"
+            aria-label="Open business assistant"
             onClick={() => setOpen(true)}
             sx={{
               position: 'fixed',
@@ -256,7 +457,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
         variant="temporary"
         PaperProps={{
           sx: {
-            width: { xs: '100%', sm: 380 },
+            width: { xs: '100%', sm: 400 },
             maxWidth: '100vw',
             display: 'flex',
             flexDirection: 'column',
@@ -283,7 +484,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
               AgriStock Assistant
             </Typography>
             <Typography variant="caption" sx={{ opacity: 0.85 }}>
-              Inventory Help Assistant
+              Live Business Insights
             </Typography>
           </Box>
           <Tooltip title="Clear chat">
@@ -335,7 +536,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
                   sx={{
                     px: 1.75,
                     py: 1.25,
-                    maxWidth: '88%',
+                    maxWidth: '90%',
                     borderRadius: 2.5,
                     borderTopRightRadius: isUser ? 4 : 20,
                     borderTopLeftRadius: isUser ? 20 : 4,
@@ -343,7 +544,10 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
                     color: isUser ? 'primary.contrastText' : 'text.primary',
                   }}
                 >
-                  <Typography variant="body2" sx={{ lineHeight: 1.45 }}>
+                  <Typography
+                    variant="body2"
+                    sx={{ lineHeight: 1.5, whiteSpace: 'pre-line' }}
+                  >
                     {msg.text}
                   </Typography>
                   {msg.targetPage && msg.actionLabel && (
@@ -372,7 +576,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
             <Box sx={{ alignSelf: 'flex-start' }}>
               <Paper elevation={0} variant="outlined" sx={{ px: 1.75, py: 1, borderRadius: 2.5 }}>
                 <Typography variant="body2" color="text.secondary">
-                  Typing...
+                  Checking your latest figures...
                 </Typography>
               </Paper>
             </Box>
@@ -382,7 +586,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
 
         <Divider />
 
-        {/* Hardcoded quick questions */}
+        {/* Business quick questions */}
         <Box sx={{ p: 1.5, bgcolor: 'background.paper' }}>
           <Typography
             variant="caption"
@@ -391,16 +595,16 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
             display="block"
             sx={{ mb: 1 }}
           >
-            Suggested questions
+            Business questions
           </Typography>
           <Stack
             direction="row"
             spacing={0.75}
             useFlexGap
             flexWrap="wrap"
-            sx={{ maxHeight: 132, overflowY: 'auto' }}
+            sx={{ maxHeight: 140, overflowY: 'auto' }}
           >
-            {FAQ_ITEMS.map((item) => (
+            {BUSINESS_QUESTIONS.map((item) => (
               <Chip
                 key={item.id}
                 label={item.question}
@@ -409,7 +613,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
                 variant="outlined"
                 color="primary"
                 disabled={typing}
-                onClick={() => sendQuestion(item.question, item)}
+                onClick={() => void sendQuestion(item.question, item)}
                 sx={{ height: 'auto', py: 0.5, '& .MuiChip-label': { whiteSpace: 'normal' } }}
               />
             ))}
@@ -427,7 +631,7 @@ export function HelpChatbot({ onNavigate }: { onNavigate: (page: PageId) => void
           <TextField
             size="small"
             fullWidth
-            placeholder="Ask me anything about AgriStock..."
+            placeholder="Ask about margin, reorders, exports..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={typing}

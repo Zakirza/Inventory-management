@@ -49,16 +49,16 @@ import type {
 } from '../types/inventory';
 
 const COMMON_COUNTRIES = [
-  'Nepal',
-  'Bangladesh',
-  'Sri Lanka',
-  'UAE',
-  'Kenya',
-  'Tanzania',
-  'Vietnam',
-  'Thailand',
-  'Egypt',
   'USA',
+  'Germany',
+  'United Kingdom',
+  'Netherlands',
+  'UAE',
+  'Canada',
+  'France',
+  'Australia',
+  'Japan',
+  'Singapore',
 ];
 
 interface DraftExportLine {

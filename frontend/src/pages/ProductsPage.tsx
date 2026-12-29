@@ -30,11 +30,11 @@ import type { Product, ProductCategory } from '../types/inventory';
 const EMPTY_PRODUCT: Product = {
   sku: '',
   name: '',
-  category: 'seed',
+  category: 'spices',
   unit: 'bag',
   pack_size: '',
   hsn_code: '',
-  gst_rate: '0',
+  gst_rate: '5',
   selling_price: '',
   reorder_level: '0',
 };
@@ -141,9 +141,12 @@ export function ProductsPage() {
           sx={{ minWidth: 160 }}
         >
           <MenuItem value="">All categories</MenuItem>
-          <MenuItem value="seed">Seed</MenuItem>
-          <MenuItem value="fertiliser">Fertiliser</MenuItem>
-          <MenuItem value="pesticide">Pesticide</MenuItem>
+          <MenuItem value="spices">Spices</MenuItem>
+          <MenuItem value="herbs">Herbs</MenuItem>
+          <MenuItem value="pulses">Pulses</MenuItem>
+          <MenuItem value="grains">Grains</MenuItem>
+          <MenuItem value="oils">Oils</MenuItem>
+          <MenuItem value="other">Other</MenuItem>
         </TextField>
         <Button variant="outlined" size="small" onClick={() => void loadProducts()}>
           Search
@@ -235,9 +238,12 @@ export function ProductsPage() {
                     setForm({ ...form, category: e.target.value as ProductCategory })
                   }
                 >
-                  <MenuItem value="seed">Seed</MenuItem>
-                  <MenuItem value="fertiliser">Fertiliser</MenuItem>
-                  <MenuItem value="pesticide">Pesticide</MenuItem>
+                  <MenuItem value="spices">Spices</MenuItem>
+                  <MenuItem value="herbs">Herbs</MenuItem>
+                  <MenuItem value="pulses">Pulses</MenuItem>
+                  <MenuItem value="grains">Grains</MenuItem>
+                  <MenuItem value="oils">Oils</MenuItem>
+                  <MenuItem value="other">Other</MenuItem>
                 </TextField>
               </Grid2>
               <Grid2 size={{ xs: 12 }}>

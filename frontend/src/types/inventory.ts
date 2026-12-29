@@ -1,4 +1,10 @@
-export type ProductCategory = 'seed' | 'fertiliser' | 'pesticide';
+export type ProductCategory =
+  | 'spices'
+  | 'herbs'
+  | 'pulses'
+  | 'grains'
+  | 'oils'
+  | 'other';
 export type MovementType = 'purchase' | 'sale' | 'adjustment';
 export type ExpiryStatus = 'ok' | 'expiring_soon' | 'expired' | 'no_expiry';
 export type ReportType =

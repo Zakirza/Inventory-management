@@ -85,9 +85,12 @@ export function StockByBatchPage() {
           sx={{ minWidth: 150 }}
         >
           <MenuItem value="">All</MenuItem>
-          <MenuItem value="seed">Seed</MenuItem>
-          <MenuItem value="fertiliser">Fertiliser</MenuItem>
-          <MenuItem value="pesticide">Pesticide</MenuItem>
+          <MenuItem value="spices">Spices</MenuItem>
+          <MenuItem value="herbs">Herbs</MenuItem>
+          <MenuItem value="pulses">Pulses</MenuItem>
+          <MenuItem value="grains">Grains</MenuItem>
+          <MenuItem value="oils">Oils</MenuItem>
+          <MenuItem value="other">Other</MenuItem>
         </TextField>
         <TextField
           size="small"

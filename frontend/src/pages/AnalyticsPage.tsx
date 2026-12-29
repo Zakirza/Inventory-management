@@ -33,9 +33,12 @@ import { api, fmtCurrency, fmtQty, fmtUsd } from '../api/client';
 import type { BatchStockView, ProductStockSummary } from '../types/inventory';
 
 const CATEGORY_COLORS: Record<string, string> = {
-  seed: '#1e5c2b',
-  fertiliser: '#1565c0',
-  pesticide: '#7b1fa2',
+  spices: '#d86a00',
+  herbs: '#1e5c2b',
+  pulses: '#1565c0',
+  grains: '#6a1b9a',
+  oils: '#00838f',
+  other: '#546e7a',
 };
 
 const EXPIRY_COLORS: Record<string, string> = {
@@ -510,9 +513,12 @@ export function AnalyticsPage() {
             sx={{ minWidth: 145 }}
           >
             <MenuItem value="">All categories</MenuItem>
-            <MenuItem value="seed">Seed</MenuItem>
-            <MenuItem value="fertiliser">Fertiliser</MenuItem>
-            <MenuItem value="pesticide">Pesticide</MenuItem>
+            <MenuItem value="spices">Spices</MenuItem>
+            <MenuItem value="herbs">Herbs</MenuItem>
+            <MenuItem value="pulses">Pulses</MenuItem>
+            <MenuItem value="grains">Grains</MenuItem>
+            <MenuItem value="oils">Oils</MenuItem>
+            <MenuItem value="other">Other</MenuItem>
           </TextField>
           <Button
             size="small"

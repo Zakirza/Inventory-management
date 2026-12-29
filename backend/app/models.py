@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MovementType = Literal["purchase", "sale", "adjustment"]
-ProductCategory = Literal["seed", "fertiliser", "pesticide"]
+ProductCategory = Literal["spices", "herbs", "pulses", "grains", "oils", "other"]
 ExpiryStatus = Literal["ok", "expiring_soon", "expired", "no_expiry"]
 ReportType = Literal[
     "stock_summary",

@@ -70,7 +70,7 @@ def test_excel_setup_seed_idempotency_and_fefo(tmp_path: Path) -> None:
     assert dash.total_suppliers == 10
 
     # Product update persists in place.
-    orig = next(p for p in repo.list_products() if p.sku == "FERT-URE-01")
+    orig = next(p for p in repo.list_products() if p.sku == "SPIC-TUR-01")
     svc.update_product(
         orig.sku,
         ProductUpdate(
@@ -80,18 +80,18 @@ def test_excel_setup_seed_idempotency_and_fefo(tmp_path: Path) -> None:
             pack_size=orig.pack_size,
             hsn_code=orig.hsn_code,
             gst_rate=orig.gst_rate,
-            selling_price=Decimal("270.00"),
+            selling_price=Decimal("4700.00"),
             reorder_level=orig.reorder_level,
         ),
     )
-    reloaded = next(p for p in repo.list_products() if p.sku == "FERT-URE-01")
-    assert reloaded.selling_price == Decimal("270")
+    reloaded = next(p for p in repo.list_products() if p.sku == "SPIC-TUR-01")
+    assert reloaded.selling_price == Decimal("4700")
 
     # FEFO sale appends movement rows without touching Stock formulas.
     sale = svc.record_sale(
         SaleRequest(
             request_id="xl-sale-1",
-            lines=[SaleLineRequest(sku="SEED-COT-01", qty=Decimal("2"))],
+            lines=[SaleLineRequest(sku="SPIC-TUR-01", qty=Decimal("2"))],
         )
     )
     assert not sale.duplicate

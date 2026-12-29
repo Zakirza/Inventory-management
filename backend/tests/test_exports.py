@@ -39,10 +39,10 @@ def make_export_service() -> tuple[FakeRepository, InventoryService]:
     svc.create_product(
         Product(
             sku="SEED-COT-01",
-            name="Hybrid Cotton Seed BG-II",
-            category="seed",
-            unit="packet",
-            pack_size="450g",
+            name="Organic Turmeric Powder",
+            category="spices",
+            unit="bag",
+            pack_size="25kg",
             selling_price=Decimal("840"),
             reorder_level=Decimal("5"),
         )

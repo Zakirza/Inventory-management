@@ -32,21 +32,30 @@ export function ExpiryChip({
 
 export function CategoryChip({ category }: { category: ProductCategory }) {
   const labels: Record<ProductCategory, string> = {
-    seed: 'Seed',
-    fertiliser: 'Fertiliser',
-    pesticide: 'Pesticide',
+    spices: 'Spices',
+    herbs: 'Herbs',
+    pulses: 'Pulses',
+    grains: 'Grains',
+    oils: 'Oils',
+    other: 'Other',
   };
-  const colors: Record<ProductCategory, 'success' | 'info' | 'secondary'> = {
-    seed: 'success',
-    fertiliser: 'info',
-    pesticide: 'secondary',
+  const colors: Record<
+    ProductCategory,
+    'warning' | 'success' | 'info' | 'secondary' | 'primary' | 'default'
+  > = {
+    spices: 'warning',
+    herbs: 'success',
+    pulses: 'info',
+    grains: 'primary',
+    oils: 'secondary',
+    other: 'default',
   };
   return (
     <Chip
       size="small"
       variant="outlined"
-      color={colors[category]}
-      label={labels[category]}
+      color={colors[category] ?? 'default'}
+      label={labels[category] ?? category}
     />
   );
 }
